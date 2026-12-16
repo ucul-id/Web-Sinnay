@@ -96,14 +96,18 @@ async function readClaimedPasscodeHash(): Promise<string | null> {
   }
 
   try {
-    await ensureAdminSettingsTable();
     const result = await pool.query<{ value: string }>(
       `SELECT value FROM admin_settings WHERE key = $1 LIMIT 1`,
       [ADMIN_PASSCODE_KEY],
     );
+    ensuredSettingsTable = true;
     return result.rows[0]?.value ?? null;
   } catch (err) {
-    console.error('PostgreSQL readClaimedPasscodeHash error:', (err as Error).message);
+    const pgErr = err as { code?: string; message?: string };
+    if (pgErr.code === '42P01') {
+      return memoryClaimedHash;
+    }
+    console.error('PostgreSQL readClaimedPasscodeHash error:', pgErr.code, pgErr.message);
     return memoryClaimedHash;
   }
 }
@@ -162,24 +166,55 @@ export async function claimInitialAdminPasscode(passcode: string): Promise<{
   const pool = getDbPool();
 
   if (pool) {
-    await ensureAdminSettingsTable();
-    const result = await pool.query<{ key: string }>(
-      `INSERT INTO admin_settings (key, value, updated_at)
+    const insertSql = `INSERT INTO admin_settings (key, value, updated_at)
        VALUES ($1, $2, NOW())
        ON CONFLICT (key) DO NOTHING
-       RETURNING key`,
-      [ADMIN_PASSCODE_KEY, hashed],
-    );
+       RETURNING key`;
 
-    if (result.rows.length === 0) {
+    try {
+      let result;
+      try {
+        result = await pool.query<{ key: string }>(insertSql, [ADMIN_PASSCODE_KEY, hashed]);
+        ensuredSettingsTable = true;
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr.code === '42P01') {
+          await ensureAdminSettingsTable();
+          result = await pool.query<{ key: string }>(insertSql, [ADMIN_PASSCODE_KEY, hashed]);
+        } else {
+          throw err;
+        }
+      }
+
+      if (result.rows.length === 0) {
+        return {
+          ok: false,
+          statusCode: 409,
+          error: 'Kata sandi admin sudah pernah ditetapkan sebelumnya.',
+        };
+      }
+
+      return { ok: true };
+    } catch (err) {
+      const pgErr = err as { code?: string; message?: string };
+      console.error('PostgreSQL claimInitialAdminPasscode error:', pgErr.code, pgErr.message);
+
+      if (pgErr.code === '42501' || pgErr.code === '42P01') {
+        return {
+          ok: false,
+          statusCode: 500,
+          error:
+            'Tabel admin_settings belum tersedia atau user PostgreSQL tidak memiliki izin CREATE. Buat tabel admin_settings di phpPgAdmin atau atur variabel ADMIN_PASSCODE di cPanel.',
+        };
+      }
+
       return {
         ok: false,
-        statusCode: 409,
-        error: 'Kata sandi admin sudah pernah ditetapkan sebelumnya.',
+        statusCode: 500,
+        error:
+          'Database PostgreSQL tidak dapat menyimpan kata sandi admin. Periksa DATABASE_URL atau atur ADMIN_PASSCODE di cPanel.',
       };
     }
-
-    return { ok: true };
   }
 
   if (memoryClaimedHash) {
