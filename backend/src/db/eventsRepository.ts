@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   EVENT_CATEGORIES,
   EVENTS_CATALOG,
@@ -5,7 +6,14 @@ import {
   type EventMetricRecord,
   type EventProjectRecord,
 } from '../data/eventsData.ts';
+import type { SanitizedEventAdminInput } from '../validators/eventAdminValidator.ts';
 import { getDbPool } from './pool.ts';
+
+export interface AdminEventProjectRecord extends EventProjectRecord {
+  isPublished: boolean;
+  sortOrder: number;
+  updatedAt?: string;
+}
 
 interface EventDbRow {
   id: string;
@@ -26,7 +34,20 @@ interface EventDbRow {
   deliverables: string[];
   metrics: EventMetricRecord[];
   featured: boolean;
+  is_published?: boolean;
+  sort_order?: number;
+  updated_at?: Date | string;
 }
+
+// Mutable in-memory fallback catalog for preview mode (when DATABASE_URL is unset)
+const memoryEventsStore: AdminEventProjectRecord[] = EVENTS_CATALOG.map((event, index) => ({
+  ...event,
+  deliverables: [...event.deliverables],
+  metrics: event.metrics.map((metric) => ({ ...metric })),
+  isPublished: true,
+  sortOrder: index + 1,
+  updatedAt: new Date().toISOString(),
+}));
 
 function mapRowToEvent(row: EventDbRow): EventProjectRecord {
   return {
@@ -49,6 +70,30 @@ function mapRowToEvent(row: EventDbRow): EventProjectRecord {
     metrics: Array.isArray(row.metrics) ? row.metrics : [],
     featured: Boolean(row.featured),
   };
+}
+
+function mapRowToAdminEvent(row: EventDbRow): AdminEventProjectRecord {
+  return {
+    ...mapRowToEvent(row),
+    isPublished: row.is_published === undefined ? true : Boolean(row.is_published),
+    sortOrder: typeof row.sort_order === 'number' ? row.sort_order : 100,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+  };
+}
+
+function stripAdminFields(event: AdminEventProjectRecord): EventProjectRecord {
+  const { isPublished: _isPublished, sortOrder: _sortOrder, updatedAt: _updatedAt, ...publicData } =
+    event;
+  return publicData;
+}
+
+function sortEventsList<T extends { sortOrder: number; year: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) {
+      return a.sortOrder - b.sortOrder;
+    }
+    return b.year.localeCompare(a.year);
+  });
 }
 
 export async function listEvents(category: EventCategoryId = 'all'): Promise<{
@@ -86,13 +131,12 @@ export async function listEvents(category: EventCategoryId = 'all'): Promise<{
     }
   }
 
-  const events =
-    category === 'all'
-      ? EVENTS_CATALOG
-      : EVENTS_CATALOG.filter((event) => event.category === category);
+  const published = sortEventsList(memoryEventsStore.filter((item) => item.isPublished));
+  const filtered =
+    category === 'all' ? published : published.filter((event) => event.category === category);
 
   return {
-    events,
+    events: filtered.map(stripAdminFields),
     categories: EVENT_CATEGORIES,
   };
 }
@@ -124,5 +168,188 @@ export async function findEventBySlug(slug: string): Promise<EventProjectRecord 
     }
   }
 
-  return EVENTS_CATALOG.find((item) => item.slug === slug) ?? null;
+  const found = memoryEventsStore.find((item) => item.isPublished && item.slug === slug);
+  return found ? stripAdminFields(found) : null;
+}
+
+export async function listAllEventsAdmin(): Promise<AdminEventProjectRecord[]> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<EventDbRow>(
+      `SELECT id, slug, title, client, category, category_label, year, location, venue,
+              attendees, image_url, image_alt, summary, challenge, solution,
+              deliverables, metrics, featured, is_published, sort_order, updated_at
+       FROM events
+       ORDER BY sort_order ASC, year DESC, created_at DESC`,
+    );
+    return result.rows.map(mapRowToAdminEvent);
+  }
+
+  return sortEventsList(memoryEventsStore);
+}
+
+export async function createEventRecord(
+  input: SanitizedEventAdminInput,
+): Promise<AdminEventProjectRecord> {
+  const id = `evt-${crypto.randomBytes(4).toString('hex')}`;
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<EventDbRow>(
+      `INSERT INTO events (
+         id, slug, title, client, category, category_label, year, location, venue,
+         attendees, image_url, image_alt, summary, challenge, solution,
+         deliverables, metrics, featured, is_published, sort_order, updated_at
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9,
+         $10, $11, $12, $13, $14, $15,
+         $16::jsonb, $17::jsonb, $18, $19, $20, NOW()
+       )
+       RETURNING id, slug, title, client, category, category_label, year, location, venue,
+                 attendees, image_url, image_alt, summary, challenge, solution,
+                 deliverables, metrics, featured, is_published, sort_order, updated_at`,
+      [
+        id,
+        input.slug,
+        input.title,
+        input.client,
+        input.category,
+        input.categoryLabel,
+        input.year,
+        input.location,
+        input.venue,
+        input.attendees,
+        input.imageUrl,
+        input.imageAlt,
+        input.summary,
+        input.challenge,
+        input.solution,
+        JSON.stringify(input.deliverables),
+        JSON.stringify(input.metrics),
+        input.featured,
+        input.isPublished,
+        input.sortOrder,
+      ],
+    );
+
+    return mapRowToAdminEvent(result.rows[0]);
+  }
+
+  if (memoryEventsStore.some((item) => item.slug === input.slug)) {
+    const duplicateError = new Error('Slug proyek sudah digunakan.');
+    (duplicateError as Error & { code?: string }).code = '23505';
+    throw duplicateError;
+  }
+
+  const record: AdminEventProjectRecord = {
+    id,
+    ...input,
+    updatedAt: new Date().toISOString(),
+  };
+
+  memoryEventsStore.push(record);
+  return record;
+}
+
+export async function updateEventRecord(
+  id: string,
+  input: SanitizedEventAdminInput,
+): Promise<AdminEventProjectRecord | null> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<EventDbRow>(
+      `UPDATE events
+       SET slug = $2,
+           title = $3,
+           client = $4,
+           category = $5,
+           category_label = $6,
+           year = $7,
+           location = $8,
+           venue = $9,
+           attendees = $10,
+           image_url = $11,
+           image_alt = $12,
+           summary = $13,
+           challenge = $14,
+           solution = $15,
+           deliverables = $16::jsonb,
+           metrics = $17::jsonb,
+           featured = $18,
+           is_published = $19,
+           sort_order = $20,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, slug, title, client, category, category_label, year, location, venue,
+                 attendees, image_url, image_alt, summary, challenge, solution,
+                 deliverables, metrics, featured, is_published, sort_order, updated_at`,
+      [
+        id,
+        input.slug,
+        input.title,
+        input.client,
+        input.category,
+        input.categoryLabel,
+        input.year,
+        input.location,
+        input.venue,
+        input.attendees,
+        input.imageUrl,
+        input.imageAlt,
+        input.summary,
+        input.challenge,
+        input.solution,
+        JSON.stringify(input.deliverables),
+        JSON.stringify(input.metrics),
+        input.featured,
+        input.isPublished,
+        input.sortOrder,
+      ],
+    );
+
+    return result.rows[0] ? mapRowToAdminEvent(result.rows[0]) : null;
+  }
+
+  const index = memoryEventsStore.findIndex((item) => item.id === id);
+  if (index === -1) {
+    return null;
+  }
+
+  if (memoryEventsStore.some((item) => item.slug === input.slug && item.id !== id)) {
+    const duplicateError = new Error('Slug proyek sudah digunakan oleh proyek lain.');
+    (duplicateError as Error & { code?: string }).code = '23505';
+    throw duplicateError;
+  }
+
+  const updated: AdminEventProjectRecord = {
+    id,
+    ...input,
+    updatedAt: new Date().toISOString(),
+  };
+
+  memoryEventsStore[index] = updated;
+  return updated;
+}
+
+export async function deleteEventRecord(id: string): Promise<boolean> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<{ id: string }>(
+      `DELETE FROM events WHERE id = $1 RETURNING id`,
+      [id],
+    );
+    return result.rows.length > 0;
+  }
+
+  const index = memoryEventsStore.findIndex((item) => item.id === id);
+  if (index === -1) {
+    return false;
+  }
+
+  memoryEventsStore.splice(index, 1);
+  return true;
 }

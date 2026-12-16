@@ -1,6 +1,10 @@
 import { Sparkles } from 'lucide-react';
 
-export function Footer() {
+interface FooterProps {
+  onOpenAdmin?: () => void;
+}
+
+export function Footer({ onOpenAdmin }: FooterProps) {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -106,13 +110,24 @@ export function Footer() {
         {/* Bottom 3-Part Lime Mono Footer Bar */}
         <div className="mt-8 flex flex-col items-center justify-between gap-4 border-t border-white/[0.06] pt-6 font-mono text-[10px] tracking-wider uppercase sm:flex-row">
           <span className="text-[#B5F71E]/80">Event Organizer · Jakarta · Bali</span>
-          <button
-            type="button"
-            onClick={scrollToTop}
-            className="min-h-[36px] text-[#9A9E9B] transition-colors hover:text-[#B5F71E]"
-          >
-            Kembali ke Atas
-          </button>
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={scrollToTop}
+              className="min-h-[36px] text-[#9A9E9B] transition-colors hover:text-[#B5F71E]"
+            >
+              Kembali ke Atas
+            </button>
+            {onOpenAdmin ? (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="min-h-[36px] text-[#787D7A] transition-colors hover:text-[#B5F71E]"
+              >
+                Admin
+              </button>
+            ) : null}
+          </div>
           <a
             href="mailto:hello@sinnayevent.id"
             className="text-[#B5F71E]/80 transition-colors hover:text-[#F4F5F4]"

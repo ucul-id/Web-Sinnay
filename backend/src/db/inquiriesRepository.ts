@@ -1,14 +1,52 @@
 import crypto from 'node:crypto';
+import type { InquiryStatus } from '../validators/eventAdminValidator.ts';
 import type { SanitizedInquiryInput } from '../validators/inquiryValidator.ts';
 import { getDbPool } from './pool.ts';
 
 export interface StoredInquiryRecord extends SanitizedInquiryInput {
   referenceId: string;
+  status: InquiryStatus;
   receivedAt: string;
+}
+
+interface InquiryDbRow {
+  reference_id: string;
+  name: string;
+  email: string;
+  company: string;
+  event_type: string;
+  target_date: Date | string | null;
+  budget_range: string;
+  message: string;
+  status: InquiryStatus;
+  created_at: Date | string;
 }
 
 const memoryFallbackStore: StoredInquiryRecord[] = [];
 const MAX_FALLBACK_RECORDS = 200;
+
+function formatDateOnly(value: Date | string | null): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    return value.slice(0, 10);
+  }
+  return value.toISOString().slice(0, 10);
+}
+
+function mapRowToInquiry(row: InquiryDbRow): StoredInquiryRecord {
+  return {
+    referenceId: row.reference_id,
+    name: row.name,
+    email: row.email,
+    company: row.company,
+    eventType: row.event_type,
+    targetDate: formatDateOnly(row.target_date),
+    budgetRange: row.budget_range,
+    message: row.message,
+    status: row.status,
+    receivedAt: new Date(row.created_at).toISOString(),
+  };
+}
 
 export async function createInquiryRecord(
   input: SanitizedInquiryInput,
@@ -19,7 +57,7 @@ export async function createInquiryRecord(
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<{ reference_id: string; created_at: Date }>(
+    const result = await pool.query<{ reference_id: string; status: InquiryStatus; created_at: Date }>(
       `INSERT INTO inquiries (
          reference_id,
          name,
@@ -31,7 +69,7 @@ export async function createInquiryRecord(
          message
        )
        VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::date, $7, $8)
-       RETURNING reference_id, created_at`,
+       RETURNING reference_id, status, created_at`,
       [
         referenceId,
         input.name,
@@ -48,6 +86,7 @@ export async function createInquiryRecord(
     return {
       ...input,
       referenceId: row?.reference_id ?? referenceId,
+      status: row?.status ?? 'new',
       receivedAt: row?.created_at ? new Date(row.created_at).toISOString() : receivedAt,
     };
   }
@@ -55,6 +94,7 @@ export async function createInquiryRecord(
   const record: StoredInquiryRecord = {
     ...input,
     referenceId,
+    status: 'new',
     receivedAt,
   };
 
@@ -64,4 +104,80 @@ export async function createInquiryRecord(
   }
 
   return record;
+}
+
+export async function listInquiriesAdmin(
+  statusFilter?: InquiryStatus,
+): Promise<StoredInquiryRecord[]> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const sql = statusFilter
+      ? `SELECT reference_id, name, email, company, event_type, target_date,
+                budget_range, message, status, created_at
+         FROM inquiries
+         WHERE status = $1
+         ORDER BY created_at DESC
+         LIMIT 200`
+      : `SELECT reference_id, name, email, company, event_type, target_date,
+                budget_range, message, status, created_at
+         FROM inquiries
+         ORDER BY created_at DESC
+         LIMIT 200`;
+
+    const params = statusFilter ? [statusFilter] : [];
+    const result = await pool.query<InquiryDbRow>(sql, params);
+    return result.rows.map(mapRowToInquiry);
+  }
+
+  if (!statusFilter) {
+    return [...memoryFallbackStore];
+  }
+  return memoryFallbackStore.filter((item) => item.status === statusFilter);
+}
+
+export async function updateInquiryStatus(
+  referenceId: string,
+  status: InquiryStatus,
+): Promise<StoredInquiryRecord | null> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<InquiryDbRow>(
+      `UPDATE inquiries
+       SET status = $2
+       WHERE reference_id = $1
+       RETURNING reference_id, name, email, company, event_type, target_date,
+                 budget_range, message, status, created_at`,
+      [referenceId, status],
+    );
+    return result.rows[0] ? mapRowToInquiry(result.rows[0]) : null;
+  }
+
+  const record = memoryFallbackStore.find((item) => item.referenceId === referenceId);
+  if (!record) {
+    return null;
+  }
+  record.status = status;
+  return { ...record };
+}
+
+export async function deleteInquiryRecord(referenceId: string): Promise<boolean> {
+  const pool = getDbPool();
+
+  if (pool) {
+    const result = await pool.query<{ reference_id: string }>(
+      `DELETE FROM inquiries WHERE reference_id = $1 RETURNING reference_id`,
+      [referenceId],
+    );
+    return result.rows.length > 0;
+  }
+
+  const index = memoryFallbackStore.findIndex((item) => item.referenceId === referenceId);
+  if (index === -1) {
+    return false;
+  }
+
+  memoryFallbackStore.splice(index, 1);
+  return true;
 }

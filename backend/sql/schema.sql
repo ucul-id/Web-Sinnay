@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS inquiries (
 CREATE INDEX IF NOT EXISTS idx_inquiries_created_at
   ON inquiries (created_at DESC);
 
+CREATE TABLE IF NOT EXISTS admin_settings (
+  key             TEXT PRIMARY KEY,
+  value           TEXT NOT NULL,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Seed awal katalog proyek (aman dijalankan ulang / idempotent)
 INSERT INTO events (
   id, slug, title, client, category, category_label, year, location, venue,

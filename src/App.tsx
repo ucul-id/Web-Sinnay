@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { CapabilitiesSection } from './components/CapabilitiesSection';
 import { HeroSection } from './components/HeroSection';
 import { ProcessSection } from './components/ProcessSection';
+import { AdminPage } from './features/admin/AdminPage';
 import { InquirySection } from './features/inquiry/InquirySection';
 import { PortfolioSection } from './features/portfolio/PortfolioSection';
 import { ProjectDetailModal } from './features/portfolio/ProjectDetailModal';
@@ -48,7 +49,14 @@ function mapCategoryToInquiryType(category: Exclude<EventCategoryId, 'all'>): st
   }
 }
 
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    isAdminPath(window.location.pathname),
+  );
   const [events, setEvents] = useState<EventProject[]>(FALLBACK_EVENTS);
   const [isLoadingEvents, setIsLoadingEvents] = useState(true);
   const [activeModalProject, setActiveModalProject] = useState<EventProject | null>(null);
@@ -57,21 +65,36 @@ export default function App() {
     contextNote?: string;
   }>({});
 
-  useEffect(() => {
-    let mounted = true;
-    async function load() {
-      setIsLoadingEvents(true);
-      const response = await fetchEvents('all');
-      if (!mounted) return;
-      if (response.events.length > 0) {
-        setEvents(response.events);
-      }
-      setIsLoadingEvents(false);
+  const loadPublicEvents = useCallback(async () => {
+    setIsLoadingEvents(true);
+    const response = await fetchEvents('all');
+    if (response.source === 'api' || response.events.length > 0) {
+      setEvents(response.events);
     }
-    load();
-    return () => {
-      mounted = false;
+    setIsLoadingEvents(false);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextIsAdmin = isAdminPath(window.location.pathname);
+      setIsAdminRoute(nextIsAdmin);
     };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (!isAdminRoute) {
+      loadPublicEvents();
+    }
+  }, [isAdminRoute, loadPublicEvents]);
+
+  const navigateTo = useCallback((path: '/' | '/admin') => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setIsAdminRoute(isAdminPath(path));
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const scrollToInquiry = () => {
@@ -88,6 +111,14 @@ export default function App() {
       scrollToInquiry();
     }, 80);
   };
+
+  if (isAdminRoute) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AdminPage onBackToSite={() => navigateTo('/')} />
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -111,7 +142,7 @@ export default function App() {
           <DualMarquee topItems={MARQUEE_DISCIPLINES} bottomItems={MARQUEE_RIBBON} />
         </main>
 
-        <Footer />
+        <Footer onOpenAdmin={() => navigateTo('/admin')} />
 
         <ProjectDetailModal
           project={activeModalProject}

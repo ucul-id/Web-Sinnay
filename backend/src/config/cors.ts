@@ -45,8 +45,8 @@ export function createCorsOptions(): CorsOptions {
 
       callback(new Error('Origin tidak diizinkan oleh kebijakan CORS.'));
     },
-    methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Accept'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Accept', 'Authorization'],
     maxAge: 600,
   };
 }

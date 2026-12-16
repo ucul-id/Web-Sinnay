@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response, Router } from 'express';
 import { createCorsOptions } from './config/cors.ts';
+import { adminRouter } from './routes/adminRoutes.ts';
 import { eventsRouter } from './routes/eventsRoutes.ts';
 import { inquiriesRouter } from './routes/inquiriesRoutes.ts';
 
@@ -12,7 +13,7 @@ export function createApiRouter(): Router {
   const api = Router();
 
   api.use(cors(createCorsOptions()));
-  api.use(express.json({ limit: '32kb' }));
+  api.use(express.json({ limit: '64kb' }));
 
   api.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -30,6 +31,7 @@ export function createApiRouter(): Router {
 
   api.use('/events', eventsRouter);
   api.use('/inquiries', inquiriesRouter);
+  api.use('/admin', adminRouter);
 
   api.use((_req, res) => {
     res.status(404).json({

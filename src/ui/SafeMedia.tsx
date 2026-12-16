@@ -1,5 +1,15 @@
 import { useState } from 'react';
 
+const LOCAL_ASSET_MAP = import.meta.glob<string>('/src/assets/images/*.{jpg,jpeg,png,webp}', {
+  eager: true,
+  import: 'default',
+});
+
+export function resolveSafeImageSrc(src: string): string {
+  if (!src) return '';
+  return LOCAL_ASSET_MAP[src] ?? src;
+}
+
 interface SafeMediaProps {
   src: string;
   alt: string;
@@ -23,17 +33,19 @@ export function SafeMedia({
   imgClassName = '',
   priority = false,
 }: SafeMediaProps) {
-  const [hasError, setHasError] = useState(false);
+  const resolvedSrc = resolveSafeImageSrc(src);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const hasError = !resolvedSrc || failedSrc === resolvedSrc;
 
   return (
     <div className={`relative overflow-hidden bg-[#111319] ${className}`}>
       {!hasError ? (
         <img
-          src={src}
+          src={resolvedSrc}
           alt={alt}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
-          onError={() => setHasError(true)}
+          onError={() => setFailedSrc(resolvedSrc)}
           className={`h-full w-full object-cover ${imgClassName}`}
         />
       ) : (

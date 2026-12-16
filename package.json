@@ -7,7 +7,7 @@
     "dev": "tsx server.ts",
     "dev:api": "tsx backend/src/index.ts",
     "build": "vite build",
-    "build:api": "esbuild backend/src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=backend/dist/index.js",
+    "build:api": "esbuild backend/src/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=backend/dist/index.cjs",
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist backend/dist server.js",
