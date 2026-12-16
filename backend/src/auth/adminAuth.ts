@@ -540,22 +540,148 @@ export function checkAdminAuthRateLimit(req: Request): boolean {
   return true;
 }
 
-export function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
+const ADMIN_SESSION_COOKIE = 'sinnay_admin_session';
+
+function isSecureRequest(req: Request): boolean {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return req.secure || forwardedProto === 'https' || process.env.NODE_ENV === 'production';
+}
+
+export function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const encoded = encodeURIComponent(token);
+  const attributes = isSecureRequest(req)
+    ? [
+        `${ADMIN_SESSION_COOKIE}=${encoded}`,
+        'Path=/',
+        `Max-Age=${TOKEN_TTL_SECONDS}`,
+        'HttpOnly',
+        'Secure',
+        'SameSite=None',
+        'Partitioned',
+      ]
+    : [
+        `${ADMIN_SESSION_COOKIE}=${encoded}`,
+        'Path=/',
+        `Max-Age=${TOKEN_TTL_SECONDS}`,
+        'HttpOnly',
+        'SameSite=Lax',
+      ];
+  res.append('Set-Cookie', attributes.join('; '));
+}
+
+export function clearAdminSessionCookie(req: Request, res: Response): void {
+  const attributes = isSecureRequest(req)
+    ? [
+        `${ADMIN_SESSION_COOKIE}=`,
+        'Path=/',
+        'Max-Age=0',
+        'HttpOnly',
+        'Secure',
+        'SameSite=None',
+        'Partitioned',
+      ]
+    : [`${ADMIN_SESSION_COOKIE}=`, 'Path=/', 'Max-Age=0', 'HttpOnly', 'SameSite=Lax'];
+  res.append('Set-Cookie', attributes.join('; '));
+}
+
+export function extractAdminCookieToken(req: Request): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) {
+    return null;
+  }
+
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const name = part.slice(0, idx).trim();
+    if (name !== ADMIN_SESSION_COOKIE) continue;
+    const rawValue = part.slice(idx + 1).trim();
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+  return null;
+}
+
+export function getAdminSessionFromRequest(req: Request): {
+  token: string;
+  username: string;
+  expiresAt: string;
+  via: 'bearer' | 'cookie';
+} | null {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    const verified = verifyAdminSessionToken(token);
+    if (verified) {
+      return {
+        token,
+        username: verified.username,
+        expiresAt: new Date(verified.exp * 1000).toISOString(),
+        via: 'bearer',
+      };
+    }
+  }
+
+  const cookieToken = extractAdminCookieToken(req);
+  if (cookieToken) {
+    const verified = verifyAdminSessionToken(cookieToken);
+    if (verified) {
+      return {
+        token: cookieToken,
+        username: verified.username,
+        expiresAt: new Date(verified.exp * 1000).toISOString(),
+        via: 'cookie',
+      };
+    }
+  }
+
+  return null;
+}
+
+function hasValidCsrfGuard(req: Request): boolean {
+  // Custom header cannot be set by cross-site HTML forms without CORS preflight approval
+  const requestedWith = String(req.headers['x-requested-with'] ?? '').trim();
+  if (requestedWith.length > 0) {
+    return true;
+  }
+
+  const origin = req.headers.origin;
+  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '')
+    .split(',')[0]
+    .trim();
+
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
+  const session = getAdminSessionFromRequest(req);
+  if (!session) {
     res.status(401).json({
       status: 'error',
-      message: 'Autentikasi admin diperlukan.',
+      message: 'Sesi admin tidak valid atau telah kedaluwarsa. Silakan masuk kembali.',
     });
     return;
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  const verified = verifyAdminSessionToken(token);
-  if (!verified) {
-    res.status(401).json({
+  const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+  if (session.via === 'cookie' && isMutation && !hasValidCsrfGuard(req)) {
+    res.status(403).json({
       status: 'error',
-      message: 'Sesi admin tidak valid atau telah kedaluwarsa. Silakan masuk kembali.',
+      message: 'Permintaan tidak valid (verifikasi asal gagal).',
     });
     return;
   }

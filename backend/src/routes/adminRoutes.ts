@@ -3,11 +3,14 @@ import {
   authenticateAdminCredentials,
   checkAdminAuthRateLimit,
   claimInitialAdminPasscode,
+  clearAdminSessionCookie,
   createAdminSessionToken,
   getAdminAccountInfo,
   getAdminAuthStatus,
+  getAdminSessionFromRequest,
   requireAdminAuth,
   resetAdminCredentials,
+  setAdminSessionCookie,
   updateAdminCredentials,
 } from '../auth/adminAuth.ts';
 import {
@@ -70,6 +73,7 @@ adminRouter.post('/auth/setup', async (req, res) => {
     }
 
     const session = createAdminSessionToken(result.username ?? 'admin');
+    setAdminSessionCookie(req, res, session.token);
     res.status(201).json({
       status: 'success',
       message: 'Akun admin berhasil ditetapkan.',
@@ -117,6 +121,7 @@ adminRouter.post('/auth/login', async (req, res) => {
     }
 
     const session = createAdminSessionToken(auth.username ?? 'admin');
+    setAdminSessionCookie(req, res, session.token);
     res.status(200).json({
       status: 'success',
       data: session,
@@ -130,7 +135,40 @@ adminRouter.post('/auth/login', async (req, res) => {
   }
 });
 
-// All routes below require a valid Bearer admin token
+// Restore existing HttpOnly cookie session on page reload (never returns sensitive secrets if unauthenticated)
+adminRouter.get('/auth/session', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const session = getAdminSessionFromRequest(req);
+  if (!session) {
+    res.status(200).json({
+      status: 'success',
+      authenticated: false,
+      data: null,
+    });
+    return;
+  }
+
+  res.status(200).json({
+    status: 'success',
+    authenticated: true,
+    data: {
+      token: session.token,
+      username: session.username,
+      expiresAt: session.expiresAt,
+    },
+  });
+});
+
+// Explicit logout clears the HttpOnly session cookie
+adminRouter.post('/auth/logout', (req, res) => {
+  clearAdminSessionCookie(req, res);
+  res.status(200).json({
+    status: 'success',
+    message: 'Sesi admin berhasil diakhiri.',
+  });
+});
+
+// All routes below require a valid Bearer admin token or HttpOnly session cookie
 adminRouter.use(requireAdminAuth);
 
 // Overview KPI summary
@@ -250,6 +288,7 @@ adminRouter.post('/account/credentials', async (req, res) => {
     }
 
     const refreshedSession = createAdminSessionToken(result.username ?? 'admin');
+    setAdminSessionCookie(req, res, refreshedSession.token);
     res.status(200).json({
       status: 'success',
       message: 'Username dan kata sandi admin berhasil diperbarui.',
@@ -286,6 +325,7 @@ adminRouter.post('/account/reset', async (req, res) => {
       return;
     }
 
+    clearAdminSessionCookie(req, res);
     res.status(200).json({
       status: 'success',
       message:

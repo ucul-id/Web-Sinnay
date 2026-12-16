@@ -42,6 +42,7 @@ async function requestJson<T>(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
   };
 
   if (options.body !== undefined) {
@@ -54,6 +55,7 @@ async function requestJson<T>(
   try {
     const response = await fetch(buildUrl(path), {
       method: options.method ?? 'GET',
+      credentials: 'include',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
@@ -114,6 +116,29 @@ export async function loginAdmin(passcode: string, username = ''): Promise<Admin
     body: { username, passcode },
   });
   return res.data;
+}
+
+export async function restoreAdminSession(): Promise<AdminSession | null> {
+  try {
+    const res = await requestJson<{
+      status: string;
+      authenticated: boolean;
+      data: AdminSession | null;
+    }>('/api/admin/auth/session');
+    return res.authenticated && res.data ? res.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await requestJson<{ status: string }>('/api/admin/auth/logout', {
+      method: 'POST',
+    });
+  } catch {
+    // Ignore network errors during logout cleanup
+  }
 }
 
 export async function fetchAdminOverview(token: string): Promise<AdminOverviewData> {

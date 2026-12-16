@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
@@ -149,17 +149,25 @@ export function AdminDashboard({
   const [pendingDeleteInquiryRef, setPendingDeleteInquiryRef] = useState<string | null>(null);
   const [busyInquiryRef, setBusyInquiryRef] = useState<string | null>(null);
 
-  const handleApiError = useCallback(
-    (err: unknown, fallbackMessage: string) => {
-      if (err instanceof AdminApiError && err.statusCode === 401) {
-        onSessionExpired(err.message);
-        return;
-      }
-      const message = err instanceof Error ? err.message : fallbackMessage;
-      setBanner({ type: 'error', text: message });
-    },
-    [onSessionExpired],
-  );
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  const onSettingsUpdatedRef = useRef(onSettingsUpdated);
+
+  useEffect(() => {
+    onSessionExpiredRef.current = onSessionExpired;
+  }, [onSessionExpired]);
+
+  useEffect(() => {
+    onSettingsUpdatedRef.current = onSettingsUpdated;
+  }, [onSettingsUpdated]);
+
+  const handleApiError = useCallback((err: unknown, fallbackMessage: string) => {
+    if (err instanceof AdminApiError && err.statusCode === 401) {
+      onSessionExpiredRef.current(err.message);
+      return;
+    }
+    const message = err instanceof Error ? err.message : fallbackMessage;
+    setBanner({ type: 'error', text: message });
+  }, []);
 
   const loadAllData = useCallback(
     async (silent = false) => {
@@ -185,7 +193,7 @@ export function AdminDashboard({
             result.reason instanceof AdminApiError &&
             result.reason.statusCode === 401
           ) {
-            onSessionExpired(result.reason.message);
+            onSessionExpiredRef.current(result.reason.message);
             return;
           }
         }
@@ -213,7 +221,7 @@ export function AdminDashboard({
 
         if (settingsRes.status === 'fulfilled') {
           setSiteSettings(settingsRes.value);
-          onSettingsUpdated?.(settingsRes.value);
+          onSettingsUpdatedRef.current?.(settingsRes.value);
         } else {
           errors.push('pengaturan situs');
         }
@@ -233,7 +241,7 @@ export function AdminDashboard({
         setIsRefreshing(false);
       }
     },
-    [token, onSessionExpired, onSettingsUpdated],
+    [token],
   );
 
   const handleSaveSiteSettings = async (nextSettings: SiteSettings, successText: string) => {
@@ -241,7 +249,7 @@ export function AdminDashboard({
     try {
       const saved = await saveAdminSettings(token, nextSettings);
       setSiteSettings(saved);
-      onSettingsUpdated?.(saved);
+      onSettingsUpdatedRef.current?.(saved);
       setBanner({ type: 'success', text: successText });
     } catch (err) {
       handleApiError(err, 'Gagal menyimpan pengaturan website.');
