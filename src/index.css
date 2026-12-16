@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Michroma", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #080909;
+  --color-surface: #111312;
+  --color-surface-elevated: #161918;
+  --color-volt: #B5F71E;
+  --color-volt-hover: #C8FF45;
+  --color-ink-primary: #F4F5F4;
+  --color-ink-secondary: #9A9E9B;
+  --color-ink-muted: #585D5A;
+}
+
+@layer base {
+  html {
+    background-color: #080909;
+    color: #F4F5F4;
+    font-family: var(--font-sans);
+    letter-spacing: 0.01em;
+    color-scheme: dark;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-image:
+      radial-gradient(50% 34% at 50% 0%, rgba(181, 247, 30, 0.045) 0%, rgba(8, 9, 9, 0) 100%),
+      radial-gradient(35% 30% at 80% 45%, rgba(255, 255, 255, 0.025) 0%, rgba(8, 9, 9, 0) 100%);
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.maadu-grid-patch {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.outline-volt-text {
+  color: transparent;
+  -webkit-text-stroke: 1.5px #B5F71E;
+}
+
+@media (pointer: fine) {
+  body.has-magnetic-cursor,
+  body.has-magnetic-cursor a,
+  body.has-magnetic-cursor button,
+  body.has-magnetic-cursor [role="button"] {
+    cursor: none;
+  }
+}
+
+@keyframes marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-marquee-left {
+  animation: marquee-left 28s linear infinite;
+  will-change: transform;
+}
+
+.animate-marquee-right {
+  animation: marquee-right 36s linear infinite;
+  will-change: transform;
+}
+
+.marquee-track:hover .animate-marquee-left,
+.marquee-track:hover .animate-marquee-right {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee-left,
+  .animate-marquee-right {
+    animation: none;
+  }
+}

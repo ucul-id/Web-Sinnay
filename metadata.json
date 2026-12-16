@@ -1,0 +1,6 @@
+{
+  "name": "Kala Live — Event Organizer & Production Studio",
+  "description": "Studio Event Organizer & Live Production modern dengan desain panggung arsitektural, konser, festival, konferensi, dan brand activation berskala nasional hingga internasional.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
