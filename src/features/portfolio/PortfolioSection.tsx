@@ -3,57 +3,16 @@ import { Sparkles } from 'lucide-react';
 import { AnimatePresence, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { ScrollReveal } from '../../motion/ScrollReveal';
 import type { EventCategoryId, EventProject } from '../../types/event';
+import { DEFAULT_SITE_SETTINGS, type DisciplineContent } from '../../types/siteSettings';
 import { SafeMedia } from '../../ui/SafeMedia';
 import { CursorFollowPreview } from './CursorFollowPreview';
 
 interface PortfolioSectionProps {
   events: EventProject[];
+  disciplines?: DisciplineContent[];
   isLoading: boolean;
   onOpenProject: (project: EventProject) => void;
 }
-
-interface DisciplineRow {
-  categoryId: Exclude<EventCategoryId, 'all'>;
-  title: string;
-  subtitle: string;
-  tagline: string;
-  description: string;
-}
-
-const DISCIPLINE_ROWS: DisciplineRow[] = [
-  {
-    categoryId: 'concert-festival',
-    title: 'Konser & Festival',
-    subtitle: 'Visual panggung skala arena yang menghentikan waktu dan menghidupkan massa.',
-    tagline: 'ARENA & OUTDOOR MAINSTAGE',
-    description:
-      'Merancang struktur panggung monolitik, kalkulasi rigging beban angin, dan ratusan cue pencahayaan timecode untuk pertunjukan ribuan penonton.',
-  },
-  {
-    categoryId: 'brand-activation',
-    title: 'Brand Activation',
-    subtitle: 'Instalasi ruang dan paviliun merek yang berinteraksi langsung dengan audiens.',
-    tagline: 'SPATIAL & LIGHT INSTALLATION',
-    description:
-      'Mengubah ruang beton maupun venue flagship menjadi pameran interaktif dengan fabrikasi kustom, patung cahaya kinetik, dan tata suara spasial.',
-  },
-  {
-    categoryId: 'conference-summit',
-    title: 'Konferensi & Summit',
-    subtitle: 'Layar LED panoramik dan siaran langsung multi-kamera dengan presisi teater.',
-    tagline: 'EXECUTIVE KEYNOTE & BROADCAST',
-    description:
-      'Mendukung forum eksekutif dan pembicara global melalui layar lengkung 8K, manajemen konten real-time, dan pipeline siaran tanpa jeda.',
-  },
-  {
-    categoryId: 'fashion-gala',
-    title: 'Runway & Gala',
-    subtitle: 'Koreografi cahaya editorial, catwalk reflektif, dan jamuan arsitektural.',
-    tagline: 'EDITORIAL RUNWAY & VVIP GALA',
-    description:
-      'Menyatukan lintasan peragaan busana industrial, instalasi gantung kuningan kinetik, dan protokol hospitality untuk malam penghargaan eksklusif.',
-  },
-];
 
 function MaaduDiamondDivider() {
   return (
@@ -63,13 +22,9 @@ function MaaduDiamondDivider() {
   );
 }
 
-/**
- * Exact Maadu Block 6: Expandable Discipline & Portfolio Showcase Rows
- * with centered diamond-node hairline dividers, glowing expanded visual showcase,
- * and cursor-following hover preview on collapsed rows.
- */
 export function PortfolioSection({
   events,
+  disciplines = DEFAULT_SITE_SETTINGS.content.disciplines,
   isLoading,
   onOpenProject,
 }: PortfolioSectionProps) {
@@ -102,7 +57,7 @@ export function PortfolioSection({
           </div>
         ) : (
           <div>
-            {DISCIPLINE_ROWS.map((row) => {
+            {disciplines.map((row) => {
               const isExpanded = expandedCategory === row.categoryId;
               const categoryProjects = events.filter((item) => item.category === row.categoryId);
               const primaryProject = categoryProjects[0] ?? events[0];
@@ -110,7 +65,6 @@ export function PortfolioSection({
 
               return (
                 <div key={row.categoryId}>
-                  {/* Collapsed Header Row (Maadu Advertising Design / Branding & Identity style) */}
                   {!isExpanded ? (
                     <button
                       type="button"
@@ -141,7 +95,6 @@ export function PortfolioSection({
                       </span>
                     </button>
                   ) : (
-                    /* Expanded Visual Showcase Panel (Exact Maadu "3D Design & Visualization" 3-panel layout!) */
                     <ScrollReveal>
                       <AnimatePresence mode="wait">
                         <motion.div
@@ -152,7 +105,6 @@ export function PortfolioSection({
                           transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
                           className="grid items-center gap-6 py-10 lg:grid-cols-12 lg:py-14"
                         >
-                          {/* Left Visual Plate */}
                           <div className="lg:col-span-4">
                             {primaryProject ? (
                               <button
@@ -187,7 +139,6 @@ export function PortfolioSection({
                             ) : null}
                           </div>
 
-                          {/* Center Editorial Breakdown */}
                           <div className="lg:col-span-4 lg:px-4">
                             <span
                               aria-hidden="true"
@@ -224,7 +175,6 @@ export function PortfolioSection({
                             ) : null}
                           </div>
 
-                          {/* Right Visual Plate */}
                           <div className="lg:col-span-4">
                             {secondaryProject ? (
                               <button

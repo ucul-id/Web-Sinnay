@@ -20,6 +20,7 @@ export function AdminAuthGate({
   onAuthenticated,
   onBackToSite,
 }: AdminAuthGateProps) {
+  const [username, setUsername] = useState('admin');
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -32,17 +33,23 @@ export function AdminAuthGate({
     event.preventDefault();
     setErrorMessage(null);
 
-    const trimmed = passcode.trim();
+    const trimmedUser = username.trim().toLowerCase();
+    const trimmedPass = passcode.trim();
+
     if (isSetupMode) {
-      if (trimmed.length < 8) {
+      if (!/^[a-z0-9._-]{3,32}$/.test(trimmedUser)) {
+        setErrorMessage('Username harus 3–32 karakter (huruf kecil, angka, titik, _, atau -).');
+        return;
+      }
+      if (trimmedPass.length < 8) {
         setErrorMessage('Kata sandi admin minimal 8 karakter.');
         return;
       }
-      if (trimmed !== confirmPasscode.trim()) {
+      if (trimmedPass !== confirmPasscode.trim()) {
         setErrorMessage('Konfirmasi kata sandi tidak cocok.');
         return;
       }
-    } else if (!trimmed) {
+    } else if (!trimmedPass) {
       setErrorMessage('Masukkan kata sandi admin.');
       return;
     }
@@ -50,8 +57,8 @@ export function AdminAuthGate({
     setSubmitting(true);
     try {
       const session = isSetupMode
-        ? await claimAdminPasscode(trimmed)
-        : await loginAdmin(trimmed);
+        ? await claimAdminPasscode(trimmedPass, trimmedUser)
+        : await loginAdmin(trimmedPass, trimmedUser);
       setPasscode('');
       setConfirmPasscode('');
       onAuthenticated(session);
@@ -68,7 +75,6 @@ export function AdminAuthGate({
 
   return (
     <div className="flex min-h-screen flex-col justify-between bg-[#080909] px-5 py-8 text-[#F4F5F4] sm:px-10">
-      {/* Top minimal bar */}
       <header className="mx-auto flex w-full max-w-[1280px] items-center justify-between">
         <button
           type="button"
@@ -83,7 +89,6 @@ export function AdminAuthGate({
         </span>
       </header>
 
-      {/* Main auth box */}
       <main className="mx-auto my-12 w-full max-w-[440px]">
         <div className="border border-white/[0.1] bg-[#0F1110] p-7 sm:p-9">
           <div className="flex items-center gap-3">
@@ -119,12 +124,31 @@ export function AdminAuthGate({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <p className="text-xs leading-relaxed text-[#9A9E9B]">
                 {isSetupMode
-                  ? 'Belum ada kata sandi admin yang ditetapkan. Buat kata sandi utama (minimal 8 karakter) untuk mengunci akses dashboard.'
-                  : 'Masukkan kata sandi admin untuk mengelola katalog proyek event dan inquiry klien Sinnay Event Creation.'}
+                  ? 'Tetapkan username dan kata sandi utama (minimal 8 karakter) untuk mengamankan akses panel admin.'
+                  : 'Masukkan username dan kata sandi admin untuk mengelola konten, SEO, layout, proyek, dan inquiry.'}
               </p>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-username"
+                  className="block font-mono text-[10px] tracking-wider text-[#9A9E9B] uppercase"
+                >
+                  Username Admin
+                </label>
+                <input
+                  id="admin-username"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="admin"
+                  className="w-full min-h-[44px] border border-white/[0.12] bg-[#080909] px-3.5 font-mono text-sm text-[#F4F5F4] placeholder:text-[#666B68] focus:border-[#B5F71E] focus:outline-none"
+                  disabled={submitting}
+                />
+              </div>
 
               <div className="space-y-1.5">
                 <label
@@ -194,7 +218,7 @@ export function AdminAuthGate({
                 {submitting
                   ? 'Memverifikasi...'
                   : isSetupMode
-                    ? 'Tetapkan Kata Sandi & Masuk'
+                    ? 'Tetapkan Akun & Masuk'
                     : 'Masuk Dashboard'}
               </button>
             </form>

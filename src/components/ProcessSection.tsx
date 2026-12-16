@@ -3,65 +3,39 @@ import { ArrowUp, Grid2x2, Plus } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ScrollReveal } from '../motion/ScrollReveal';
 import type { EventProject } from '../types/event';
+import {
+  DEFAULT_SITE_SETTINGS,
+  type SitePageContent,
+  type TestimonialContent,
+} from '../types/siteSettings';
 import { SafeMedia } from '../ui/SafeMedia';
 
 interface ProcessSectionProps {
   events: EventProject[];
+  testimonials?: TestimonialContent[];
+  coreImpact?: SitePageContent['coreImpact'];
   onOpenProject: (project: EventProject) => void;
 }
 
-interface ClientTestimonial {
-  highlightQuote: string;
-  continuationQuote: string;
-  name: string;
-  role: string;
-  initials: string;
-}
-
-const TESTIMONIALS: ClientTestimonial[] = [
-  {
-    highlightQuote: 'Kreativitas spasial dan profesionalisme mereka melampaui',
-    continuationQuote:
-      'seluruh ekspektasi tim kami. Panggung dan aktivasi brand kami belum pernah tampil sekuat ini.',
-    name: 'Nadia Kusuma',
-    role: 'Head of Brand Experience, Aetheria',
-    initials: 'NK',
-  },
-  {
-    highlightQuote: 'Satu-satunya mitra produksi yang memadukan visi artistik dan',
-    continuationQuote:
-      'ketepatan teknis arena. Seluruh 420+ cue pencahayaan berjalan mulus di hadapan 16.500 penonton.',
-    name: 'Dimas Prawira',
-    role: 'Festival Director, Suara Nusantara Live',
-    initials: 'DP',
-  },
-  {
-    highlightQuote: 'Konferensi eksekutif kami terasa seperti pertunjukan kelas dunia',
-    continuationQuote:
-      'dengan layar lengkung 26 meter dan siaran 4K ke 14 negara tanpa satu pun jeda teknis.',
-    name: 'Sinta Wijaya',
-    role: 'VP of Corporate Events, Nusantara Summit',
-    initials: 'SW',
-  },
-];
-
-/**
- * Exact Maadu Blocks 7 & 8:
- * - Two-tone Testimonial Stage with vertical diamond hairline & 01/03 [Next] control
- * - 2-Column Split: "Proyek Kami" interactive showcase + "Inti Kami" 300% scale block
- */
-export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
+export function ProcessSection({
+  events,
+  testimonials = DEFAULT_SITE_SETTINGS.content.testimonials,
+  coreImpact = DEFAULT_SITE_SETTINGS.content.coreImpact,
+  onOpenProject,
+}: ProcessSectionProps) {
   const prefersReducedMotion = useReducedMotion();
   const [testimonialIdx, setTestimonialIdx] = useState(0);
   const [projectSlideIdx, setProjectSlideIdx] = useState(0);
 
-  const currentTestimonial = TESTIMONIALS[testimonialIdx];
+  const safeTestimonials =
+    testimonials.length > 0 ? testimonials : DEFAULT_SITE_SETTINGS.content.testimonials;
+  const currentTestimonial = safeTestimonials[testimonialIdx % safeTestimonials.length];
   const currentProject = events[projectSlideIdx % Math.max(1, events.length)];
   const projectProgress =
     events.length > 1 ? (projectSlideIdx / (events.length - 1)) * 100 : 50;
 
   const handleNextTestimonial = () => {
-    setTestimonialIdx((prev) => (prev + 1) % TESTIMONIALS.length);
+    setTestimonialIdx((prev) => (prev + 1) % safeTestimonials.length);
   };
 
   const cycleProject = (dir: -1 | 1) => {
@@ -72,10 +46,9 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
   return (
     <section id="testimoni" className="relative py-16 sm:py-24">
       <div className="mx-auto max-w-[1360px] px-5 sm:px-10">
-        {/* BLOCK 7: Exact Maadu Two-Tone Testimonial Stage */}
+        {/* BLOCK 7: Two-Tone Testimonial Stage */}
         <ScrollReveal>
           <div className="grid gap-10 py-10 lg:grid-cols-12">
-            {/* Left Vertical Diamond Hairline + Pixel Grid Patch */}
             <div className="relative hidden items-center lg:col-span-3 lg:flex">
               <div
                 aria-hidden="true"
@@ -86,7 +59,6 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
               </div>
             </div>
 
-            {/* Center Quote & Author */}
             <div className="lg:col-span-6">
               <span
                 aria-hidden="true"
@@ -98,7 +70,7 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
               <div className="mt-6 min-h-[170px]">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={currentTestimonial.name}
+                    key={`${currentTestimonial.name}-${testimonialIdx}`}
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReducedMotion ? undefined : { opacity: 0, y: -10 }}
@@ -124,12 +96,11 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
               </div>
             </div>
 
-            {/* Right Counter 01 / 03 + [Next] Control */}
             <div className="flex flex-row items-center justify-between lg:col-span-3 lg:flex-col lg:items-end">
               <p className="font-mono text-2xl tabular-nums text-[#F4F5F4]">
-                {String(testimonialIdx + 1).padStart(2, '0')}
+                {String((testimonialIdx % safeTestimonials.length) + 1).padStart(2, '0')}
                 <span className="ml-1 text-xs text-[#585D5A]">
-                  /{String(TESTIMONIALS.length).padStart(2, '0')}
+                  /{String(safeTestimonials.length).padStart(2, '0')}
                 </span>
               </p>
 
@@ -142,14 +113,14 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
               </button>
 
               <div className="hidden items-center -space-x-2 lg:flex">
-                {TESTIMONIALS.map((item, idx) => (
+                {safeTestimonials.map((item, idx) => (
                   <button
-                    key={item.name}
+                    key={`${item.name}-${idx}`}
                     type="button"
                     onClick={() => setTestimonialIdx(idx)}
                     aria-label={`Lihat testimoni ${item.name}`}
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-full border font-mono text-[10px] transition-colors ${
-                      idx === testimonialIdx
+                      idx === testimonialIdx % safeTestimonials.length
                         ? 'border-[#B5F71E] bg-[#B5F71E] text-[#080909]'
                         : 'border-white/15 bg-[#151817] text-[#9A9E9B] hover:border-white/40'
                     }`}
@@ -162,10 +133,9 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
           </div>
         </ScrollReveal>
 
-        {/* BLOCK 8: Exact Maadu 2-Column Split ("Proyek Kami" + "Inti Kami 300%") */}
+        {/* BLOCK 8: 2-Column Split ("Proyek Kami" + "Inti Kami") */}
         <ScrollReveal delay={0.08} className="mt-16">
           <div className="grid gap-6 lg:grid-cols-12">
-            {/* Left Panel: "Proyek Kami" Tall Architectural Showcase */}
             <div className="flex flex-col justify-between border border-white/[0.08] bg-[#111312] p-6 sm:p-7 lg:col-span-6">
               <div className="flex items-center gap-3">
                 <span
@@ -223,7 +193,6 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
                 </button>
               ) : null}
 
-              {/* Bottom [Prev] ──────◆────── [Next] Track */}
               <div className="flex items-center justify-between gap-4 pt-1">
                 <button
                   type="button"
@@ -248,7 +217,6 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
               </div>
             </div>
 
-            {/* Right Panel: "Inti Kami" Two-Tone Impact + 300% Scale Block */}
             <div className="flex flex-col justify-between border border-white/[0.08] bg-[#111312] p-6 sm:p-8 lg:col-span-6">
               <div>
                 <div className="flex items-center gap-3">
@@ -263,23 +231,15 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
 
                 <div className="mt-10 grid gap-4 sm:grid-cols-12">
                   <span className="font-mono text-xs tabular-nums text-[#7A7F7C] sm:col-span-3">
-                    2025
+                    {coreImpact.year}
                   </span>
                   <div className="sm:col-span-9">
                     <h3 className="font-sans text-2xl leading-[1.3] font-medium tracking-tight sm:text-[1.75rem]">
-                      <span className="text-[#F4F5F4]">
-                        Brand yang bermitra bersama kami meningkatkan dampak acara hingga 3 kali
-                        lipat melalui{' '}
-                      </span>
-                      <span className="text-[#585D5A]">
-                        desain panggung strategis & gaya visual yang kuat
-                      </span>
+                      <span className="text-[#F4F5F4]">{coreImpact.highlight} </span>
+                      <span className="text-[#585D5A]">{coreImpact.muted}</span>
                     </h3>
 
-                    <p className="mt-7 text-xs leading-relaxed text-[#9A9E9B]">
-                      Peningkatan rata-rata durasi kunjungan audiens, jangkauan liputan media, dan
-                      ketepatan produksi di seluruh proyek konser, aktivasi, serta konferensi.
-                    </p>
+                    <p className="mt-7 text-xs leading-relaxed text-[#9A9E9B]">{coreImpact.body}</p>
                   </div>
                 </div>
               </div>
@@ -297,11 +257,12 @@ export function ProcessSection({ events, onOpenProject }: ProcessSectionProps) {
                     >
                       <ArrowUp className="h-5 w-5" />
                     </span>
-                    <span className="text-xs text-[#9A9E9B]">Skala dampak hingga</span>
+                    <span className="text-xs text-[#9A9E9B]">{coreImpact.metricLabel}</span>
                   </div>
 
                   <p className="font-display text-4xl leading-none tracking-tight tabular-nums text-[#F4F5F4] sm:text-5xl">
-                    300<span className="outline-volt-text ml-0.5">%</span>
+                    {coreImpact.metricValue}
+                    <span className="outline-volt-text ml-0.5">%</span>
                   </p>
                 </div>
               </div>

@@ -5,12 +5,21 @@ export type AdminAuthMode = 'env' | 'claimed' | 'unclaimed';
 export interface AdminAuthStatus {
   mode: AdminAuthMode;
   requiresSetup: boolean;
-  storage: 'postgresql' | 'memory';
+  storage: 'postgresql' | 'memory' | 'file';
+  hasCustomCredentials?: boolean;
 }
 
 export interface AdminSession {
   token: string;
+  username?: string;
   expiresAt: string;
+}
+
+export interface AdminAccountInfo {
+  username: string;
+  mode: AdminAuthMode;
+  envFallbackConfigured: boolean;
+  updatedAt?: string;
 }
 
 export type AdminEventCategory = Exclude<EventCategoryId, 'all'>;

@@ -4,6 +4,7 @@ import type {
   InquiryPayload,
   InquiryValidationErrors,
 } from '../types/inquiry';
+import { DEFAULT_SITE_SETTINGS, type SiteSettings } from '../types/siteSettings';
 import { FALLBACK_EVENT_CATEGORIES, FALLBACK_EVENTS } from './fallbackData';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
@@ -11,6 +12,27 @@ const REQUEST_TIMEOUT_MS = 4500;
 
 function buildApiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
+}
+
+export async function fetchSiteSettings(): Promise<SiteSettings> {
+  try {
+    const response = await fetchWithTimeout(buildApiUrl('/api/site-settings'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const payload = (await response.json()) as { status?: string; data?: SiteSettings };
+    if (payload.data) {
+      return payload.data;
+    }
+    return DEFAULT_SITE_SETTINGS;
+  } catch {
+    return DEFAULT_SITE_SETTINGS;
+  }
 }
 
 async function fetchWithTimeout(

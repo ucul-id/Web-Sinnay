@@ -4,23 +4,20 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { KineticHeroTypography } from '../motion/KineticHeroTypography';
 import { ScrollReveal } from '../motion/ScrollReveal';
 import type { EventProject } from '../types/event';
+import { DEFAULT_SITE_SETTINGS, type SitePageContent } from '../types/siteSettings';
 import { SafeMedia } from '../ui/SafeMedia';
 
 interface HeroSectionProps {
   featuredEvents: EventProject[];
+  content?: SitePageContent['hero'];
   onOpenProject: (project: EventProject) => void;
 }
 
-const PARTNER_LOGOS = [
-  'Suara Nusantara',
-  'Aetheria',
-  'Kolektif Senja',
-  'Atelier Karsa',
-  'Nusantara Summit',
-  'Apurva Pavilion',
-];
-
-export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps) {
+export function HeroSection({
+  featuredEvents,
+  content = DEFAULT_SITE_SETTINGS.content.hero,
+  onOpenProject,
+}: HeroSectionProps) {
   const prefersReducedMotion = useReducedMotion();
   const [heroSlide, setHeroSlide] = useState(0);
   const [bestWorkSlide, setBestWorkSlide] = useState(0);
@@ -44,7 +41,6 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
 
   return (
     <section id="beranda" className="relative pt-8 pb-10 sm:pt-12 sm:pb-16">
-      {/* Subtle architectural pixel-grid corner patches matching Maadu */}
       <div
         aria-hidden="true"
         className="maadu-grid-patch pointer-events-none absolute top-24 left-0 h-56 w-56 opacity-70"
@@ -55,22 +51,24 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
       />
 
       <div className="mx-auto max-w-[1360px] px-5 sm:px-10">
-        {/* BLOCK 1: Exact 3-Column Maadu Hero Composition */}
+        {/* BLOCK 1: 3-Column Hero Composition */}
         <div className="grid items-stretch gap-10 lg:grid-cols-12 lg:gap-8">
           {/* Left Column */}
           <div className="flex flex-col justify-between gap-8 lg:col-span-4">
             <div>
               <div className="flex items-center gap-2 text-xs text-[#9A9E9B]">
                 <Star className="h-3.5 w-3.5 fill-[#B5F71E] text-[#B5F71E]" aria-hidden="true" />
-                <span className="font-mono font-medium tabular-nums text-[#F4F5F4]">4.9</span>
-                <span>dari 5.0</span>
+                <span className="font-mono font-medium tabular-nums text-[#F4F5F4]">
+                  {content.ratingScore}
+                </span>
+                <span>{content.ratingLabel}</span>
               </div>
 
               <KineticHeroTypography
                 lines={[
-                  { text: 'Sinnay.', superscript: '® 2025' },
-                  { text: 'Event' },
-                  { text: 'Creation' },
+                  { text: content.line1, superscript: content.superscript },
+                  { text: content.line2 },
+                  { text: content.line3 },
                 ]}
                 className="mt-4 !text-[clamp(1.85rem,3.2vw,2.85rem)]"
               />
@@ -81,8 +79,7 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
                   {String(Math.max(1, heroItems.length)).padStart(2, '0')}
                 </p>
                 <p className="max-w-[260px] text-xs leading-relaxed text-[#9A9E9B] sm:text-sm">
-                  Visi acara Anda layak mendapatkan lebih dari sekadar panggung—ia layak menjadi
-                  identitas.
+                  {content.tagline}
                 </p>
               </div>
             </div>
@@ -100,13 +97,15 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
                     </span>
                   ))}
                 </div>
-                <span className="font-mono text-xs tabular-nums text-[#F4F5F4]">+820k</span>
+                <span className="font-mono text-xs tabular-nums text-[#F4F5F4]">
+                  {content.audienceCount}
+                </span>
               </div>
-              <p className="mt-2 text-[11px] text-[#7A7F7C]">Total Pengunjung Terkelola</p>
+              <p className="mt-2 text-[11px] text-[#7A7F7C]">{content.audienceLabel}</p>
             </div>
           </div>
 
-          {/* Center Column: Floating Focal Stage Object + [Prev] —◆— [Next] Track */}
+          {/* Center Column */}
           <div className="flex flex-col justify-between lg:col-span-5">
             <div className="relative mx-auto w-full max-w-[460px]">
               {currentHero ? (
@@ -140,7 +139,6 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
                     </AnimatePresence>
                   </div>
 
-                  {/* Subtle Lime Floor Reflection Glow + Scrim */}
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080909]/92 via-transparent to-transparent" />
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5">
                     <div>
@@ -158,7 +156,6 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
                 </button>
               ) : null}
 
-              {/* Exact Maadu [Prev] ──────◆────── [Next] Slider Bar */}
               <div className="mt-5 flex items-center justify-between gap-4">
                 <button
                   type="button"
@@ -186,7 +183,7 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
             </div>
           </div>
 
-          {/* Right Column: Quick Index + Giant 140+ Stat + Studio Descriptor */}
+          {/* Right Column */}
           <div className="flex flex-col justify-between gap-8 lg:col-span-3 lg:pl-4">
             <nav aria-label="Pintasan bagian" className="space-y-2 font-mono text-[11px] uppercase">
               <a
@@ -211,24 +208,24 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
 
             <div>
               <p className="font-display text-4xl tracking-tight tabular-nums text-[#F4F5F4] sm:text-5xl">
-                140<span className="text-[#B5F71E]">+</span>
+                {content.statNumber}
+                <span className="text-[#B5F71E]">+</span>
               </p>
-              <p className="mt-2 text-xs text-[#9A9E9B]">Produksi panggung terlaksana</p>
+              <p className="mt-2 text-xs text-[#9A9E9B]">{content.statLabel}</p>
             </div>
 
             <div className="border-t border-white/[0.08] pt-5">
               <p className="font-mono text-[10px] tracking-widest text-[#7A7F7C] uppercase">
-                Event Organizer
+                {content.studioLabel}
               </p>
               <p className="mt-2 text-xs leading-relaxed text-[#9A9E9B]">
-                Perencanaan acara, panggung arsitektural, tata cahaya kinetik, dan produksi presisi
-                untuk brand dan konser skala besar.
+                {content.studioDescription}
               </p>
             </div>
           </div>
         </div>
 
-        {/* BLOCK 2: Full-Width "Karya Terbaik" Dark Showreel Stage Frame */}
+        {/* BLOCK 2: Full-Width "Karya Terbaik" Stage Frame */}
         {currentBestWork ? (
           <ScrollReveal delay={0.08} className="mt-14 sm:mt-16">
             <div className="relative overflow-hidden border border-white/[0.08] bg-[#0D0F0E]">
@@ -261,25 +258,24 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
 
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080909]/92 via-[#080909]/25 to-[#080909]/45" />
 
-                {/* Top-Left "★ Karya Terbaik" */}
                 <div className="absolute top-5 left-5 flex items-center gap-2 sm:top-7 sm:left-7">
                   <Star className="h-3.5 w-3.5 fill-[#B5F71E] text-[#B5F71E]" aria-hidden="true" />
-                  <span className="text-xs font-medium text-[#F4F5F4]">Karya Terbaik</span>
+                  <span className="text-xs font-medium text-[#F4F5F4]">
+                    {content.bestWorkLabel}
+                  </span>
                   <span className="text-xs text-[#7A7F7C]" aria-hidden="true">
                     ·
                   </span>
                   <span className="font-mono text-xs text-[#B5F71E]">{currentBestWork.title}</span>
                 </div>
 
-                {/* Bottom-Left Concise Statement */}
                 <div className="absolute bottom-5 left-5 max-w-xs sm:bottom-7 sm:left-7">
                   <p className="text-xs leading-relaxed text-[#D4D8D5] sm:text-sm">
-                    Kami merancang pengalaman panggung yang tegas, strategis, dan tak terlupakan.
+                    {content.bestWorkStatement}
                   </p>
                 </div>
               </button>
 
-              {/* Bottom-Right Working [Prev] [Next] Controls */}
               <div className="absolute right-5 bottom-5 z-10 flex items-center gap-5 sm:right-7 sm:bottom-7">
                 <button
                   type="button"
@@ -300,9 +296,9 @@ export function HeroSection({ featuredEvents, onOpenProject }: HeroSectionProps)
           </ScrollReveal>
         ) : null}
 
-        {/* Subtle Monochrome Partner Logos Row beneath Showreel Frame */}
+        {/* Partner Logos Row */}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 py-3">
-          {PARTNER_LOGOS.map((logo) => (
+          {content.partners.map((logo) => (
             <span
               key={logo}
               className="font-display text-xs tracking-[0.06em] text-[#4E5350] transition-colors hover:text-[#9A9E9B]"

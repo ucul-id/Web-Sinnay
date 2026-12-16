@@ -8,6 +8,7 @@ import {
 } from '../data/eventsData.ts';
 import type { SanitizedEventAdminInput } from '../validators/eventAdminValidator.ts';
 import { getDbPool } from './pool.ts';
+import { readRuntimeStore, writeRuntimeStore } from './runtimeStore.ts';
 
 export interface AdminEventProjectRecord extends EventProjectRecord {
   isPublished: boolean;
@@ -39,15 +40,28 @@ interface EventDbRow {
   updated_at?: Date | string;
 }
 
-// Mutable in-memory fallback catalog for preview mode (when DATABASE_URL is unset)
-const memoryEventsStore: AdminEventProjectRecord[] = EVENTS_CATALOG.map((event, index) => ({
-  ...event,
-  deliverables: [...event.deliverables],
-  metrics: event.metrics.map((metric) => ({ ...metric })),
-  isPublished: true,
-  sortOrder: index + 1,
-  updatedAt: new Date().toISOString(),
-}));
+function loadFallbackEvents(): AdminEventProjectRecord[] {
+  const stored = readRuntimeStore().events;
+  if (Array.isArray(stored) && stored.length > 0) {
+    return stored as AdminEventProjectRecord[];
+  }
+  return EVENTS_CATALOG.map((event, index) => ({
+    ...event,
+    deliverables: [...event.deliverables],
+    metrics: event.metrics.map((metric) => ({ ...metric })),
+    isPublished: true,
+    sortOrder: index + 1,
+    updatedAt: new Date().toISOString(),
+  }));
+}
+
+const memoryEventsStore: AdminEventProjectRecord[] = loadFallbackEvents();
+
+function persistFallbackEvents(): void {
+  writeRuntimeStore((store) => {
+    store.events = memoryEventsStore;
+  });
+}
 
 function mapRowToEvent(row: EventDbRow): EventProjectRecord {
   return {
@@ -176,14 +190,21 @@ export async function listAllEventsAdmin(): Promise<AdminEventProjectRecord[]> {
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<EventDbRow>(
-      `SELECT id, slug, title, client, category, category_label, year, location, venue,
-              attendees, image_url, image_alt, summary, challenge, solution,
-              deliverables, metrics, featured, is_published, sort_order, updated_at
-       FROM events
-       ORDER BY sort_order ASC, year DESC, created_at DESC`,
-    );
-    return result.rows.map(mapRowToAdminEvent);
+    try {
+      const result = await pool.query<EventDbRow>(
+        `SELECT id, slug, title, client, category, category_label, year, location, venue,
+                attendees, image_url, image_alt, summary, challenge, solution,
+                deliverables, metrics, featured, is_published, sort_order, updated_at
+         FROM events
+         ORDER BY sort_order ASC, year DESC, created_at DESC`,
+      );
+      return result.rows.map(mapRowToAdminEvent);
+    } catch (err) {
+      console.error(
+        'PostgreSQL listAllEventsAdmin error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   return sortEventsList(memoryEventsStore);
@@ -196,45 +217,56 @@ export async function createEventRecord(
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<EventDbRow>(
-      `INSERT INTO events (
-         id, slug, title, client, category, category_label, year, location, venue,
-         attendees, image_url, image_alt, summary, challenge, solution,
-         deliverables, metrics, featured, is_published, sort_order, updated_at
-       )
-       VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9,
-         $10, $11, $12, $13, $14, $15,
-         $16::jsonb, $17::jsonb, $18, $19, $20, NOW()
-       )
-       RETURNING id, slug, title, client, category, category_label, year, location, venue,
-                 attendees, image_url, image_alt, summary, challenge, solution,
-                 deliverables, metrics, featured, is_published, sort_order, updated_at`,
-      [
-        id,
-        input.slug,
-        input.title,
-        input.client,
-        input.category,
-        input.categoryLabel,
-        input.year,
-        input.location,
-        input.venue,
-        input.attendees,
-        input.imageUrl,
-        input.imageAlt,
-        input.summary,
-        input.challenge,
-        input.solution,
-        JSON.stringify(input.deliverables),
-        JSON.stringify(input.metrics),
-        input.featured,
-        input.isPublished,
-        input.sortOrder,
-      ],
-    );
+    try {
+      const result = await pool.query<EventDbRow>(
+        `INSERT INTO events (
+           id, slug, title, client, category, category_label, year, location, venue,
+           attendees, image_url, image_alt, summary, challenge, solution,
+           deliverables, metrics, featured, is_published, sort_order, updated_at
+         )
+         VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9,
+           $10, $11, $12, $13, $14, $15,
+           $16::jsonb, $17::jsonb, $18, $19, $20, NOW()
+         )
+         RETURNING id, slug, title, client, category, category_label, year, location, venue,
+                   attendees, image_url, image_alt, summary, challenge, solution,
+                   deliverables, metrics, featured, is_published, sort_order, updated_at`,
+        [
+          id,
+          input.slug,
+          input.title,
+          input.client,
+          input.category,
+          input.categoryLabel,
+          input.year,
+          input.location,
+          input.venue,
+          input.attendees,
+          input.imageUrl,
+          input.imageAlt,
+          input.summary,
+          input.challenge,
+          input.solution,
+          JSON.stringify(input.deliverables),
+          JSON.stringify(input.metrics),
+          input.featured,
+          input.isPublished,
+          input.sortOrder,
+        ],
+      );
 
-    return mapRowToAdminEvent(result.rows[0]);
+      return mapRowToAdminEvent(result.rows[0]);
+    } catch (err) {
+      const pgCode = (err as { code?: string }).code;
+      if (pgCode === '23505') {
+        throw err;
+      }
+      console.error(
+        'PostgreSQL createEventRecord error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   if (memoryEventsStore.some((item) => item.slug === input.slug)) {
@@ -250,6 +282,7 @@ export async function createEventRecord(
   };
 
   memoryEventsStore.push(record);
+  persistFallbackEvents();
   return record;
 }
 
@@ -260,57 +293,68 @@ export async function updateEventRecord(
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<EventDbRow>(
-      `UPDATE events
-       SET slug = $2,
-           title = $3,
-           client = $4,
-           category = $5,
-           category_label = $6,
-           year = $7,
-           location = $8,
-           venue = $9,
-           attendees = $10,
-           image_url = $11,
-           image_alt = $12,
-           summary = $13,
-           challenge = $14,
-           solution = $15,
-           deliverables = $16::jsonb,
-           metrics = $17::jsonb,
-           featured = $18,
-           is_published = $19,
-           sort_order = $20,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id, slug, title, client, category, category_label, year, location, venue,
-                 attendees, image_url, image_alt, summary, challenge, solution,
-                 deliverables, metrics, featured, is_published, sort_order, updated_at`,
-      [
-        id,
-        input.slug,
-        input.title,
-        input.client,
-        input.category,
-        input.categoryLabel,
-        input.year,
-        input.location,
-        input.venue,
-        input.attendees,
-        input.imageUrl,
-        input.imageAlt,
-        input.summary,
-        input.challenge,
-        input.solution,
-        JSON.stringify(input.deliverables),
-        JSON.stringify(input.metrics),
-        input.featured,
-        input.isPublished,
-        input.sortOrder,
-      ],
-    );
+    try {
+      const result = await pool.query<EventDbRow>(
+        `UPDATE events
+         SET slug = $2,
+             title = $3,
+             client = $4,
+             category = $5,
+             category_label = $6,
+             year = $7,
+             location = $8,
+             venue = $9,
+             attendees = $10,
+             image_url = $11,
+             image_alt = $12,
+             summary = $13,
+             challenge = $14,
+             solution = $15,
+             deliverables = $16::jsonb,
+             metrics = $17::jsonb,
+             featured = $18,
+             is_published = $19,
+             sort_order = $20,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, slug, title, client, category, category_label, year, location, venue,
+                   attendees, image_url, image_alt, summary, challenge, solution,
+                   deliverables, metrics, featured, is_published, sort_order, updated_at`,
+        [
+          id,
+          input.slug,
+          input.title,
+          input.client,
+          input.category,
+          input.categoryLabel,
+          input.year,
+          input.location,
+          input.venue,
+          input.attendees,
+          input.imageUrl,
+          input.imageAlt,
+          input.summary,
+          input.challenge,
+          input.solution,
+          JSON.stringify(input.deliverables),
+          JSON.stringify(input.metrics),
+          input.featured,
+          input.isPublished,
+          input.sortOrder,
+        ],
+      );
 
-    return result.rows[0] ? mapRowToAdminEvent(result.rows[0]) : null;
+      return result.rows[0] ? mapRowToAdminEvent(result.rows[0]) : null;
+    } catch (err) {
+      const pgCode = (err as { code?: string }).code;
+      if (pgCode === '23505') {
+        throw err;
+      }
+      console.error(
+        'PostgreSQL updateEventRecord error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   const index = memoryEventsStore.findIndex((item) => item.id === id);
@@ -331,6 +375,7 @@ export async function updateEventRecord(
   };
 
   memoryEventsStore[index] = updated;
+  persistFallbackEvents();
   return updated;
 }
 
@@ -338,11 +383,18 @@ export async function deleteEventRecord(id: string): Promise<boolean> {
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<{ id: string }>(
-      `DELETE FROM events WHERE id = $1 RETURNING id`,
-      [id],
-    );
-    return result.rows.length > 0;
+    try {
+      const result = await pool.query<{ id: string }>(
+        `DELETE FROM events WHERE id = $1 RETURNING id`,
+        [id],
+      );
+      return result.rows.length > 0;
+    } catch (err) {
+      console.error(
+        'PostgreSQL deleteEventRecord error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   const index = memoryEventsStore.findIndex((item) => item.id === id);
@@ -351,5 +403,6 @@ export async function deleteEventRecord(id: string): Promise<boolean> {
   }
 
   memoryEventsStore.splice(index, 1);
+  persistFallbackEvents();
   return true;
 }

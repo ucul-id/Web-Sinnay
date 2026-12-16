@@ -1,4 +1,5 @@
 import type {
+  AdminAccountInfo,
   AdminAuthStatus,
   AdminEventInput,
   AdminEventRecord,
@@ -7,6 +8,7 @@ import type {
   AdminSession,
   InquiryStatus,
 } from '../types/admin';
+import type { SiteSettings } from '../types/siteSettings';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const REQUEST_TIMEOUT_MS = 8000;
@@ -95,18 +97,21 @@ export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
   return res.data;
 }
 
-export async function claimAdminPasscode(passcode: string): Promise<AdminSession> {
+export async function claimAdminPasscode(
+  passcode: string,
+  username = 'admin',
+): Promise<AdminSession> {
   const res = await requestJson<{ status: string; data: AdminSession }>('/api/admin/auth/setup', {
     method: 'POST',
-    body: { passcode },
+    body: { username, passcode },
   });
   return res.data;
 }
 
-export async function loginAdmin(passcode: string): Promise<AdminSession> {
+export async function loginAdmin(passcode: string, username = ''): Promise<AdminSession> {
   const res = await requestJson<{ status: string; data: AdminSession }>('/api/admin/auth/login', {
     method: 'POST',
-    body: { passcode },
+    body: { username, passcode },
   });
   return res.data;
 }
@@ -117,6 +122,67 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     { token },
   );
   return res.data;
+}
+
+export async function fetchAdminSettings(token: string): Promise<SiteSettings> {
+  const res = await requestJson<{ status: string; data: SiteSettings }>('/api/admin/settings', {
+    token,
+  });
+  return res.data;
+}
+
+export async function saveAdminSettings(
+  token: string,
+  settings: SiteSettings,
+): Promise<SiteSettings> {
+  const res = await requestJson<{ status: string; data: SiteSettings }>('/api/admin/settings', {
+    method: 'PUT',
+    token,
+    body: settings,
+  });
+  return res.data;
+}
+
+export async function fetchAdminAccount(token: string): Promise<AdminAccountInfo> {
+  const res = await requestJson<{ status: string; data: AdminAccountInfo }>('/api/admin/account', {
+    token,
+  });
+  return res.data;
+}
+
+export async function updateAdminCredentialsApi(
+  token: string,
+  payload: {
+    currentPasscode: string;
+    newUsername: string;
+    newPasscode?: string;
+  },
+): Promise<{ message: string; session: AdminSession }> {
+  const res = await requestJson<{ status: string; message: string; data: AdminSession }>(
+    '/api/admin/account/credentials',
+    {
+      method: 'POST',
+      token,
+      body: payload,
+    },
+  );
+  return { message: res.message, session: res.data };
+}
+
+export async function resetAdminCredentialsApi(
+  token: string,
+  currentPasscode: string,
+): Promise<{ message: string; modeAfterReset: string }> {
+  const res = await requestJson<{
+    status: string;
+    message: string;
+    data: { modeAfterReset: string };
+  }>('/api/admin/account/reset', {
+    method: 'POST',
+    token,
+    body: { currentPasscode },
+  });
+  return { message: res.message, modeAfterReset: res.data.modeAfterReset };
 }
 
 export async function fetchAdminEvents(token: string): Promise<AdminEventRecord[]> {

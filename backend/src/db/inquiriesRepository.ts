@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { InquiryStatus } from '../validators/eventAdminValidator.ts';
 import type { SanitizedInquiryInput } from '../validators/inquiryValidator.ts';
 import { getDbPool } from './pool.ts';
+import { readRuntimeStore, writeRuntimeStore } from './runtimeStore.ts';
 
 export interface StoredInquiryRecord extends SanitizedInquiryInput {
   referenceId: string;
@@ -22,8 +23,23 @@ interface InquiryDbRow {
   created_at: Date | string;
 }
 
-const memoryFallbackStore: StoredInquiryRecord[] = [];
 const MAX_FALLBACK_RECORDS = 200;
+
+function loadFallbackInquiries(): StoredInquiryRecord[] {
+  const stored = readRuntimeStore().inquiries;
+  if (Array.isArray(stored)) {
+    return stored as StoredInquiryRecord[];
+  }
+  return [];
+}
+
+const memoryFallbackStore: StoredInquiryRecord[] = loadFallbackInquiries();
+
+function persistFallbackInquiries(): void {
+  writeRuntimeStore((store) => {
+    store.inquiries = memoryFallbackStore;
+  });
+}
 
 function formatDateOnly(value: Date | string | null): string {
   if (!value) return '';
@@ -57,38 +73,49 @@ export async function createInquiryRecord(
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<{ reference_id: string; status: InquiryStatus; created_at: Date }>(
-      `INSERT INTO inquiries (
-         reference_id,
-         name,
-         email,
-         company,
-         event_type,
-         target_date,
-         budget_range,
-         message
-       )
-       VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::date, $7, $8)
-       RETURNING reference_id, status, created_at`,
-      [
-        referenceId,
-        input.name,
-        input.email,
-        input.company,
-        input.eventType,
-        input.targetDate,
-        input.budgetRange,
-        input.message,
-      ],
-    );
+    try {
+      const result = await pool.query<{
+        reference_id: string;
+        status: InquiryStatus;
+        created_at: Date;
+      }>(
+        `INSERT INTO inquiries (
+           reference_id,
+           name,
+           email,
+           company,
+           event_type,
+           target_date,
+           budget_range,
+           message
+         )
+         VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::date, $7, $8)
+         RETURNING reference_id, status, created_at`,
+        [
+          referenceId,
+          input.name,
+          input.email,
+          input.company,
+          input.eventType,
+          input.targetDate,
+          input.budgetRange,
+          input.message,
+        ],
+      );
 
-    const row = result.rows[0];
-    return {
-      ...input,
-      referenceId: row?.reference_id ?? referenceId,
-      status: row?.status ?? 'new',
-      receivedAt: row?.created_at ? new Date(row.created_at).toISOString() : receivedAt,
-    };
+      const row = result.rows[0];
+      return {
+        ...input,
+        referenceId: row?.reference_id ?? referenceId,
+        status: row?.status ?? 'new',
+        receivedAt: row?.created_at ? new Date(row.created_at).toISOString() : receivedAt,
+      };
+    } catch (err) {
+      console.error(
+        'PostgreSQL createInquiryRecord error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   const record: StoredInquiryRecord = {
@@ -102,6 +129,7 @@ export async function createInquiryRecord(
   if (memoryFallbackStore.length > MAX_FALLBACK_RECORDS) {
     memoryFallbackStore.pop();
   }
+  persistFallbackInquiries();
 
   return record;
 }
@@ -112,22 +140,29 @@ export async function listInquiriesAdmin(
   const pool = getDbPool();
 
   if (pool) {
-    const sql = statusFilter
-      ? `SELECT reference_id, name, email, company, event_type, target_date,
-                budget_range, message, status, created_at
-         FROM inquiries
-         WHERE status = $1
-         ORDER BY created_at DESC
-         LIMIT 200`
-      : `SELECT reference_id, name, email, company, event_type, target_date,
-                budget_range, message, status, created_at
-         FROM inquiries
-         ORDER BY created_at DESC
-         LIMIT 200`;
+    try {
+      const sql = statusFilter
+        ? `SELECT reference_id, name, email, company, event_type, target_date,
+                  budget_range, message, status, created_at
+           FROM inquiries
+           WHERE status = $1
+           ORDER BY created_at DESC
+           LIMIT 200`
+        : `SELECT reference_id, name, email, company, event_type, target_date,
+                  budget_range, message, status, created_at
+           FROM inquiries
+           ORDER BY created_at DESC
+           LIMIT 200`;
 
-    const params = statusFilter ? [statusFilter] : [];
-    const result = await pool.query<InquiryDbRow>(sql, params);
-    return result.rows.map(mapRowToInquiry);
+      const params = statusFilter ? [statusFilter] : [];
+      const result = await pool.query<InquiryDbRow>(sql, params);
+      return result.rows.map(mapRowToInquiry);
+    } catch (err) {
+      console.error(
+        'PostgreSQL listInquiriesAdmin error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   if (!statusFilter) {
@@ -143,15 +178,22 @@ export async function updateInquiryStatus(
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<InquiryDbRow>(
-      `UPDATE inquiries
-       SET status = $2
-       WHERE reference_id = $1
-       RETURNING reference_id, name, email, company, event_type, target_date,
-                 budget_range, message, status, created_at`,
-      [referenceId, status],
-    );
-    return result.rows[0] ? mapRowToInquiry(result.rows[0]) : null;
+    try {
+      const result = await pool.query<InquiryDbRow>(
+        `UPDATE inquiries
+         SET status = $2
+         WHERE reference_id = $1
+         RETURNING reference_id, name, email, company, event_type, target_date,
+                   budget_range, message, status, created_at`,
+        [referenceId, status],
+      );
+      return result.rows[0] ? mapRowToInquiry(result.rows[0]) : null;
+    } catch (err) {
+      console.error(
+        'PostgreSQL updateInquiryStatus error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   const record = memoryFallbackStore.find((item) => item.referenceId === referenceId);
@@ -159,6 +201,7 @@ export async function updateInquiryStatus(
     return null;
   }
   record.status = status;
+  persistFallbackInquiries();
   return { ...record };
 }
 
@@ -166,11 +209,18 @@ export async function deleteInquiryRecord(referenceId: string): Promise<boolean>
   const pool = getDbPool();
 
   if (pool) {
-    const result = await pool.query<{ reference_id: string }>(
-      `DELETE FROM inquiries WHERE reference_id = $1 RETURNING reference_id`,
-      [referenceId],
-    );
-    return result.rows.length > 0;
+    try {
+      const result = await pool.query<{ reference_id: string }>(
+        `DELETE FROM inquiries WHERE reference_id = $1 RETURNING reference_id`,
+        [referenceId],
+      );
+      return result.rows.length > 0;
+    } catch (err) {
+      console.error(
+        'PostgreSQL deleteInquiryRecord error, falling back to local store:',
+        (err as Error).message,
+      );
+    }
   }
 
   const index = memoryFallbackStore.findIndex((item) => item.referenceId === referenceId);
@@ -179,5 +229,6 @@ export async function deleteInquiryRecord(referenceId: string): Promise<boolean>
   }
 
   memoryFallbackStore.splice(index, 1);
+  persistFallbackInquiries();
   return true;
 }

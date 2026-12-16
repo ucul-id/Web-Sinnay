@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import {
-  authenticateAdminPasscode,
+  authenticateAdminCredentials,
   checkAdminAuthRateLimit,
   claimInitialAdminPasscode,
   createAdminSessionToken,
+  getAdminAccountInfo,
   getAdminAuthStatus,
   requireAdminAuth,
+  resetAdminCredentials,
+  updateAdminCredentials,
 } from '../auth/adminAuth.ts';
 import {
   createEventRecord,
@@ -18,6 +21,7 @@ import {
   listInquiriesAdmin,
   updateInquiryStatus,
 } from '../db/inquiriesRepository.ts';
+import { getSiteSettings, saveSiteSettings } from '../db/siteSettingsRepository.ts';
 import {
   isValidInquiryStatus,
   validateEventAdminPayload,
@@ -42,7 +46,7 @@ adminRouter.get('/auth/status', async (_req, res) => {
   }
 });
 
-// One-time initial admin password setup (locked once claimed or when ADMIN_PASSCODE env is set)
+// One-time initial admin username + password setup
 adminRouter.post('/auth/setup', async (req, res) => {
   if (!checkAdminAuthRateLimit(req)) {
     res.status(429).json({
@@ -52,22 +56,23 @@ adminRouter.post('/auth/setup', async (req, res) => {
     return;
   }
 
+  const username = typeof req.body?.username === 'string' ? req.body.username : 'admin';
   const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
 
   try {
-    const result = await claimInitialAdminPasscode(passcode);
+    const result = await claimInitialAdminPasscode(passcode, username);
     if (!result.ok) {
       res.status(result.statusCode ?? 400).json({
         status: 'error',
-        message: result.error ?? 'Gagal menetapkan kata sandi admin.',
+        message: result.error ?? 'Gagal menetapkan akses admin.',
       });
       return;
     }
 
-    const session = createAdminSessionToken();
+    const session = createAdminSessionToken(result.username ?? 'admin');
     res.status(201).json({
       status: 'success',
-      message: 'Kata sandi admin berhasil ditetapkan.',
+      message: 'Akun admin berhasil ditetapkan.',
       data: session,
     });
   } catch (err) {
@@ -79,7 +84,7 @@ adminRouter.post('/auth/setup', async (req, res) => {
   }
 });
 
-// Admin login
+// Admin login (accepts username + passcode)
 adminRouter.post('/auth/login', async (req, res) => {
   if (!checkAdminAuthRateLimit(req)) {
     res.status(429).json({
@@ -89,6 +94,7 @@ adminRouter.post('/auth/login', async (req, res) => {
     return;
   }
 
+  const username = typeof req.body?.username === 'string' ? req.body.username : '';
   const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
 
   try {
@@ -96,21 +102,21 @@ adminRouter.post('/auth/login', async (req, res) => {
     if (authStatus.requiresSetup) {
       res.status(409).json({
         status: 'error',
-        message: 'Kata sandi admin belum ditetapkan. Lakukan aktivasi awal terlebih dahulu.',
+        message: 'Akun admin belum ditetapkan. Lakukan aktivasi awal terlebih dahulu.',
       });
       return;
     }
 
-    const valid = await authenticateAdminPasscode(passcode);
-    if (!valid) {
+    const auth = await authenticateAdminCredentials(passcode, username);
+    if (!auth.ok) {
       res.status(401).json({
         status: 'error',
-        message: 'Kata sandi admin tidak sesuai.',
+        message: 'Username atau kata sandi admin tidak sesuai.',
       });
       return;
     }
 
-    const session = createAdminSessionToken();
+    const session = createAdminSessionToken(auth.username ?? 'admin');
     res.status(200).json({
       status: 'success',
       data: session,
@@ -158,6 +164,143 @@ adminRouter.get('/overview', async (_req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Gagal memuat ringkasan dashboard.',
+    });
+  }
+});
+
+// Site settings (Content, SEO, Branding, Layout, Cursor)
+adminRouter.get('/settings', async (_req, res) => {
+  try {
+    const settings = await getSiteSettings();
+    res.status(200).json({
+      status: 'success',
+      data: settings,
+    });
+  } catch (err) {
+    console.error('Admin get settings error:', (err as Error).message);
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal memuat pengaturan website.',
+    });
+  }
+});
+
+adminRouter.put('/settings', async (req, res) => {
+  try {
+    const saved = await saveSiteSettings(req.body);
+    res.status(200).json({
+      status: 'success',
+      message: 'Pengaturan website berhasil disimpan dan langsung aktif.',
+      data: saved.settings,
+      storage: saved.storage,
+    });
+  } catch (err) {
+    console.error('Admin save settings error:', (err as Error).message);
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal menyimpan pengaturan website.',
+    });
+  }
+});
+
+// Account credentials info, update & reset
+adminRouter.get('/account', async (_req, res) => {
+  try {
+    const account = await getAdminAccountInfo();
+    res.status(200).json({
+      status: 'success',
+      data: account,
+    });
+  } catch (err) {
+    console.error('Admin account info error:', (err as Error).message);
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal memuat informasi akun admin.',
+    });
+  }
+});
+
+adminRouter.post('/account/credentials', async (req, res) => {
+  if (!checkAdminAuthRateLimit(req)) {
+    res.status(429).json({
+      status: 'error',
+      message: 'Terlalu banyak percobaan. Silakan tunggu beberapa menit.',
+    });
+    return;
+  }
+
+  const currentPasscode =
+    typeof req.body?.currentPasscode === 'string' ? req.body.currentPasscode : '';
+  const newUsername = typeof req.body?.newUsername === 'string' ? req.body.newUsername : '';
+  const newPasscode = typeof req.body?.newPasscode === 'string' ? req.body.newPasscode : '';
+
+  try {
+    const result = await updateAdminCredentials({
+      currentPasscode,
+      newUsername,
+      newPasscode,
+    });
+
+    if (!result.ok) {
+      res.status(result.statusCode ?? 400).json({
+        status: 'error',
+        message: result.error ?? 'Gagal memperbarui kredensial admin.',
+      });
+      return;
+    }
+
+    const refreshedSession = createAdminSessionToken(result.username ?? 'admin');
+    res.status(200).json({
+      status: 'success',
+      message: 'Username dan kata sandi admin berhasil diperbarui.',
+      data: refreshedSession,
+    });
+  } catch (err) {
+    console.error('Admin update credentials error:', (err as Error).message);
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal memperbarui kredensial admin.',
+    });
+  }
+});
+
+adminRouter.post('/account/reset', async (req, res) => {
+  if (!checkAdminAuthRateLimit(req)) {
+    res.status(429).json({
+      status: 'error',
+      message: 'Terlalu banyak percobaan. Silakan tunggu beberapa menit.',
+    });
+    return;
+  }
+
+  const currentPasscode =
+    typeof req.body?.currentPasscode === 'string' ? req.body.currentPasscode : '';
+
+  try {
+    const result = await resetAdminCredentials(currentPasscode);
+    if (!result.ok) {
+      res.status(result.statusCode ?? 400).json({
+        status: 'error',
+        message: result.error ?? 'Gagal mereset akun admin.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message:
+        result.modeAfterReset === 'env'
+          ? 'Kredensial kustom direset. Akun kembali menggunakan konfigurasi server (ADMIN_PASSCODE).'
+          : 'Akun admin berhasil direset. Silakan tetapkan username dan kata sandi baru.',
+      data: {
+        modeAfterReset: result.modeAfterReset,
+      },
+    });
+  } catch (err) {
+    console.error('Admin reset credentials error:', (err as Error).message);
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal mereset akun admin.',
     });
   }
 });

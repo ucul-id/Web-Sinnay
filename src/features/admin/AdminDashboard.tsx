@@ -4,15 +4,20 @@ import {
   Calendar,
   Check,
   ExternalLink,
+  FileEdit,
   FolderKanban,
+  Globe,
   Inbox,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Mail,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Star,
   Trash2,
   X,
@@ -22,30 +27,53 @@ import {
   createAdminEvent,
   deleteAdminEvent,
   deleteAdminInquiry,
+  fetchAdminAccount,
   fetchAdminEvents,
   fetchAdminInquiries,
   fetchAdminOverview,
+  fetchAdminSettings,
+  saveAdminSettings,
   updateAdminEvent,
   updateAdminInquiryStatus,
 } from '../../services/adminApiClient';
 import {
   ADMIN_EVENT_CATEGORY_OPTIONS,
   INQUIRY_STATUS_LABELS,
+  type AdminAccountInfo,
   type AdminEventCategory,
   type AdminEventInput,
   type AdminEventRecord,
   type AdminInquiryRecord,
   type AdminOverviewData,
+  type AdminSession,
   type InquiryStatus,
 } from '../../types/admin';
+import { DEFAULT_SITE_SETTINGS, type SiteSettings } from '../../types/siteSettings';
 import { SafeMedia } from '../../ui/SafeMedia';
+import { AdminAccountPanel } from './AdminAccountPanel';
+import { AdminBrandingPanel } from './AdminBrandingPanel';
+import { AdminContentEditor } from './AdminContentEditor';
 import { AdminEventModal } from './AdminEventModal';
+import { AdminLayoutCursorPanel } from './AdminLayoutCursorPanel';
+import { AdminSeoPanel } from './AdminSeoPanel';
 
-type AdminTab = 'overview' | 'events' | 'inquiries';
+type AdminTab =
+  | 'overview'
+  | 'events'
+  | 'inquiries'
+  | 'content'
+  | 'layout'
+  | 'branding'
+  | 'seo'
+  | 'account';
 
 interface AdminDashboardProps {
   token: string;
+  username?: string;
   onSessionExpired: (message: string) => void;
+  onSessionRefreshed: (nextSession: AdminSession) => void;
+  onCredentialsReset: (message: string) => void;
+  onSettingsUpdated?: (settings: SiteSettings) => void;
   onLogout: () => void;
   onBackToSite: () => void;
 }
@@ -54,6 +82,11 @@ const TAB_LABELS: Record<AdminTab, string> = {
   overview: 'Ringkasan',
   events: 'Proyek Event',
   inquiries: 'Inquiry Klien',
+  content: 'Konten Halaman',
+  layout: 'Layout & Kursor',
+  branding: 'Branding & Footer',
+  seo: 'Pengaturan SEO',
+  account: 'Akun & Keamanan',
 };
 
 const INQUIRY_STATUS_COLOR: Record<InquiryStatus, string> = {
@@ -79,7 +112,11 @@ function formatDateTimeId(isoString: string): string {
 
 export function AdminDashboard({
   token,
+  username,
   onSessionExpired,
+  onSessionRefreshed,
+  onCredentialsReset,
+  onSettingsUpdated,
   onLogout,
   onBackToSite,
 }: AdminDashboardProps) {
@@ -87,6 +124,9 @@ export function AdminDashboard({
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [events, setEvents] = useState<AdminEventRecord[]>([]);
   const [inquiries, setInquiries] = useState<AdminInquiryRecord[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [accountInfo, setAccountInfo] = useState<AdminAccountInfo | null>(null);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -130,23 +170,85 @@ export function AdminDashboard({
       }
 
       try {
-        const [overviewData, eventsData, inquiriesData] = await Promise.all([
+        const results = await Promise.allSettled([
           fetchAdminOverview(token),
           fetchAdminEvents(token),
           fetchAdminInquiries(token, 'all'),
+          fetchAdminSettings(token),
+          fetchAdminAccount(token),
         ]);
-        setOverview(overviewData);
-        setEvents(eventsData);
-        setInquiries(inquiriesData);
-      } catch (err) {
-        handleApiError(err, 'Gagal memuat data dashboard admin.');
+
+        // Check for expired session first
+        for (const result of results) {
+          if (
+            result.status === 'rejected' &&
+            result.reason instanceof AdminApiError &&
+            result.reason.statusCode === 401
+          ) {
+            onSessionExpired(result.reason.message);
+            return;
+          }
+        }
+
+        const [overviewRes, eventsRes, inquiriesRes, settingsRes, accountRes] = results;
+        const errors: string[] = [];
+
+        if (overviewRes.status === 'fulfilled') {
+          setOverview(overviewRes.value);
+        } else {
+          errors.push('ringkasan');
+        }
+
+        if (eventsRes.status === 'fulfilled') {
+          setEvents(eventsRes.value);
+        } else {
+          errors.push('proyek event');
+        }
+
+        if (inquiriesRes.status === 'fulfilled') {
+          setInquiries(inquiriesRes.value);
+        } else {
+          errors.push('inquiry klien');
+        }
+
+        if (settingsRes.status === 'fulfilled') {
+          setSiteSettings(settingsRes.value);
+          onSettingsUpdated?.(settingsRes.value);
+        } else {
+          errors.push('pengaturan situs');
+        }
+
+        if (accountRes.status === 'fulfilled') {
+          setAccountInfo(accountRes.value);
+        }
+
+        if (errors.length > 0) {
+          setBanner({
+            type: 'error',
+            text: `Sebagian data gagal dimuat (${errors.join(', ')}). Klik Muat Ulang untuk mencoba kembali.`,
+          });
+        }
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
       }
     },
-    [token, handleApiError],
+    [token, onSessionExpired, onSettingsUpdated],
   );
+
+  const handleSaveSiteSettings = async (nextSettings: SiteSettings, successText: string) => {
+    setIsSavingSettings(true);
+    try {
+      const saved = await saveAdminSettings(token, nextSettings);
+      setSiteSettings(saved);
+      onSettingsUpdated?.(saved);
+      setBanner({ type: 'success', text: successText });
+    } catch (err) {
+      handleApiError(err, 'Gagal menyimpan pengaturan website.');
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
 
   useEffect(() => {
     loadAllData(false);
@@ -346,44 +448,86 @@ export function AdminDashboard({
             <p className="mt-1 font-display text-sm tracking-tight text-[#F4F5F4]">
               Sinnay Admin
             </p>
+            {username || accountInfo?.username ? (
+              <p className="mt-1 font-mono text-[10px] text-[#7E8380]">
+                @{accountInfo?.username ?? username}
+              </p>
+            ) : null}
           </div>
 
-          <nav aria-label="Navigasi Admin" className="space-y-1 p-3">
-            {(
-              [
-                { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-                { id: 'events', label: 'Proyek Event', icon: FolderKanban },
-                { id: 'inquiries', label: 'Inquiry Klien', icon: Inbox },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveTab(id)}
-                  className={`flex w-full min-h-[42px] items-center justify-between px-3.5 text-left text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-[#B5F71E] text-[#080909]'
-                      : 'text-[#A4A8A5] hover:bg-white/[0.04] hover:text-[#F4F5F4]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
+          <nav aria-label="Navigasi Admin" className="space-y-4 p-3">
+            <div className="space-y-1">
+              <p className="px-3.5 pb-1 font-mono text-[9px] tracking-widest text-[#666B68] uppercase">
+                Operasional
+              </p>
+              {(
+                [
+                  { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+                  { id: 'events', label: 'Proyek Event', icon: FolderKanban },
+                  { id: 'inquiries', label: 'Inquiry Klien', icon: Inbox },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`flex w-full min-h-[40px] items-center justify-between px-3.5 text-left text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[#B5F71E] text-[#080909]'
+                        : 'text-[#A4A8A5] hover:bg-white/[0.04] hover:text-[#F4F5F4]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4" />
+                      <span>{label}</span>
+                    </span>
+                    {id === 'inquiries' && unreadCount > 0 ? (
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          active ? 'text-[#080909]' : 'text-[#B5F71E]'
+                        }`}
+                      >
+                        {unreadCount}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1 border-t border-white/[0.06] pt-3">
+              <p className="px-3.5 pb-1 font-mono text-[9px] tracking-widest text-[#666B68] uppercase">
+                Website & Pengaturan
+              </p>
+              {(
+                [
+                  { id: 'content', label: 'Konten Halaman', icon: FileEdit },
+                  { id: 'layout', label: 'Layout & Kursor', icon: LayoutTemplate },
+                  { id: 'branding', label: 'Branding & Footer', icon: Palette },
+                  { id: 'seo', label: 'Pengaturan SEO', icon: Globe },
+                  { id: 'account', label: 'Akun & Keamanan', icon: ShieldCheck },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`flex w-full min-h-[40px] items-center gap-2.5 px-3.5 text-left text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[#B5F71E] text-[#080909]'
+                        : 'text-[#A4A8A5] hover:bg-white/[0.04] hover:text-[#F4F5F4]'
+                    }`}
+                  >
                     <Icon className="h-4 w-4" />
                     <span>{label}</span>
-                  </span>
-                  {id === 'inquiries' && unreadCount > 0 ? (
-                    <span
-                      className={`font-mono text-[11px] tabular-nums ${
-                        active ? 'text-[#080909]' : 'text-[#B5F71E]'
-                      }`}
-                    >
-                      {unreadCount}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </nav>
         </div>
 
@@ -446,8 +590,19 @@ export function AdminDashboard({
 
           {/* Mobile Tab Bar */}
           <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3 lg:hidden">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {(['overview', 'events', 'inquiries'] as const).map((tab) => (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(
+                [
+                  'overview',
+                  'events',
+                  'inquiries',
+                  'content',
+                  'layout',
+                  'branding',
+                  'seo',
+                  'account',
+                ] as const
+              ).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -1128,6 +1283,79 @@ export function AdminDashboard({
                 </div>
               )}
             </div>
+          ) : null}
+
+          {/* TAB 4: KONTEN HALAMAN */}
+          {!isLoading && activeTab === 'content' ? (
+            <AdminContentEditor
+              settings={siteSettings}
+              isSaving={isSavingSettings}
+              onSave={(next) =>
+                handleSaveSiteSettings(next, 'Konten halaman website berhasil diperbarui.')
+              }
+            />
+          ) : null}
+
+          {/* TAB 5: LAYOUT & KURSOR */}
+          {!isLoading && activeTab === 'layout' ? (
+            <AdminLayoutCursorPanel
+              settings={siteSettings}
+              isSaving={isSavingSettings}
+              onSave={(next) =>
+                handleSaveSiteSettings(
+                  next,
+                  'Konsep layout dan animasi kursor berhasil diterapkan.',
+                )
+              }
+            />
+          ) : null}
+
+          {/* TAB 6: BRANDING & FOOTER */}
+          {!isLoading && activeTab === 'branding' ? (
+            <AdminBrandingPanel
+              settings={siteSettings}
+              isSaving={isSavingSettings}
+              onSave={(next) =>
+                handleSaveSiteSettings(
+                  next,
+                  'Logo, judul, favicon, dan footer berhasil diperbarui.',
+                )
+              }
+            />
+          ) : null}
+
+          {/* TAB 7: PENGATURAN SEO */}
+          {!isLoading && activeTab === 'seo' ? (
+            <AdminSeoPanel
+              settings={siteSettings}
+              isSaving={isSavingSettings}
+              onSave={(next) =>
+                handleSaveSiteSettings(next, 'Pengaturan SEO & Schema.org berhasil disimpan.')
+              }
+            />
+          ) : null}
+
+          {/* TAB 8: AKUN & KEAMANAN */}
+          {!isLoading && activeTab === 'account' ? (
+            <AdminAccountPanel
+              token={token}
+              account={accountInfo}
+              onSessionRefreshed={(nextSession, message) => {
+                onSessionRefreshed(nextSession);
+                setAccountInfo((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        username: nextSession.username ?? prev.username,
+                        updatedAt: new Date().toISOString(),
+                      }
+                    : prev,
+                );
+                setBanner({ type: 'success', text: message });
+              }}
+              onCredentialsReset={onCredentialsReset}
+              onSessionExpired={onSessionExpired}
+            />
           ) : null}
         </main>
       </div>

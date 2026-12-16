@@ -9,9 +9,11 @@ import {
   type InquiryReceipt,
   type InquiryValidationErrors,
 } from '../../types/inquiry';
+import { DEFAULT_SITE_SETTINGS, type SitePageContent } from '../../types/siteSettings';
 import { MagneticButton } from '../../ui/MagneticButton';
 
 interface InquirySectionProps {
+  content?: SitePageContent['contact'];
   preselectedEventType?: string;
   preselectedContextNote?: string;
 }
@@ -27,6 +29,7 @@ const INITIAL_FORM: InquiryPayload = {
 };
 
 export function InquirySection({
+  content = DEFAULT_SITE_SETTINGS.content.contact,
   preselectedEventType,
   preselectedContextNote,
 }: InquirySectionProps) {
@@ -111,14 +114,12 @@ export function InquirySection({
           {/* Left Studio Pitch */}
           <ScrollReveal className="flex flex-col justify-between lg:col-span-5">
             <div>
-              <p className="font-mono text-xs text-[#B5F71E]">[Mulai Diskusi]</p>
+              <p className="font-mono text-xs text-[#B5F71E]">{content.eyebrow}</p>
               <h2 className="mt-4 font-display text-3xl leading-[1.24] text-[#F4F5F4] sm:text-4xl">
-                Rancang <span className="text-[#B5F71E]">Event</span> Berikutnya
+                {content.heading}
               </h2>
               <p className="mt-5 max-w-md text-sm leading-relaxed text-[#9A9E9B]">
-                Kirimkan brief singkat mengenai kategori acara, target tanggal, dan estimasi skala
-                produksi. Tim Event Organizer Sinnay Event Creation akan merespons dalam 1×24 jam
-                kerja.
+                {content.description}
               </p>
             </div>
 
@@ -126,17 +127,15 @@ export function InquirySection({
               <div>
                 <p className="font-mono text-[#585D5A]">[Email Produksi]</p>
                 <a
-                  href="mailto:hello@sinnayevent.id"
+                  href={`mailto:${content.email}`}
                   className="mt-1.5 inline-block text-sm font-medium text-[#F4F5F4] transition-colors hover:text-[#B5F71E]"
                 >
-                  hello@sinnayevent.id
+                  {content.email}
                 </a>
               </div>
               <div>
                 <p className="font-mono text-[#585D5A]">[Studio & Workshop]</p>
-                <p className="mt-1.5 text-sm text-[#9A9E9B]">
-                  Kemang Timur No. 48, Jakarta Selatan · Canggu, Bali
-                </p>
+                <p className="mt-1.5 text-sm text-[#9A9E9B]">{content.address}</p>
               </div>
             </div>
           </ScrollReveal>

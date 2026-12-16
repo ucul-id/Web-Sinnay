@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { DEFAULT_SITE_SETTINGS, type SiteBranding } from '../types/siteSettings';
+import { resolveSafeImageSrc } from './SafeMedia';
 
 interface NavbarProps {
+  branding?: SiteBranding;
   onStartProject: () => void;
 }
 
@@ -13,12 +16,15 @@ const NAV_LINKS = [
   { href: '#testimoni', label: 'Testimoni' },
 ];
 
-/**
- * Ultra-minimal Maadu-style 3-zone Top Bar:
- * [Sinnay Event Creation] — [4 clean single-line links] — [[Hubungi Kami]]
- */
-export function Navbar({ onStartProject }: NavbarProps) {
+export function Navbar({
+  branding = DEFAULT_SITE_SETTINGS.branding,
+  onStartProject,
+}: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoErrorSrc, setLogoErrorSrc] = useState<string | null>(null);
+
+  const resolvedLogo = branding.logoUrl ? resolveSafeImageSrc(branding.logoUrl) : '';
+  const showLogo = Boolean(resolvedLogo) && logoErrorSrc !== resolvedLogo;
 
   const handleMobileNavClick = (href: string) => {
     setMobileMenuOpen(false);
@@ -29,12 +35,21 @@ export function Navbar({ onStartProject }: NavbarProps) {
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#080909]/88 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-8 px-5 py-4 sm:px-10">
-        {/* Zone 1: Single-element Brand Wordmark */}
+        {/* Zone 1: Dynamic Logo + Brand Wordmark */}
         <a
           href="#beranda"
-          className="font-sans text-sm font-medium tracking-wide text-[#F4F5F4] whitespace-nowrap shrink-0 transition-colors hover:text-[#B5F71E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B5F71E]"
+          className="inline-flex items-center gap-2.5 font-sans text-sm font-medium tracking-wide text-[#F4F5F4] whitespace-nowrap shrink-0 transition-colors hover:text-[#B5F71E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B5F71E]"
         >
-          Sinnay Event Creation
+          {showLogo ? (
+            <img
+              src={resolvedLogo}
+              alt={branding.navbarTitle || branding.siteName}
+              referrerPolicy="no-referrer"
+              onError={() => setLogoErrorSrc(resolvedLogo)}
+              className="h-7 w-auto max-w-[120px] object-contain"
+            />
+          ) : null}
+          <span>{branding.navbarTitle || branding.siteName}</span>
         </a>
 
         {/* Zone 2: 4 Clean Single-line Navigation Links */}
@@ -54,7 +69,7 @@ export function Navbar({ onStartProject }: NavbarProps) {
           ))}
         </nav>
 
-        {/* Zone 3: 1 Primary Action in Maadu Bracketed Style + Mobile Trigger */}
+        {/* Zone 3: 1 Primary Action in Bracketed Style + Mobile Trigger */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
